@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // File is one entry of the file tree.
@@ -91,7 +92,7 @@ func (h *Hub) walk(fn func(rel, abs string) error) error {
 			return nil
 		}
 		if e.IsDir() {
-			if abs != h.cfg.Root && skipDir(e.Name()) {
+			if abs != h.cfg.Root && SkipDir(e.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -157,6 +158,26 @@ func (h *Hub) FileChanged(rel string) error {
 func (h *Hub) FileRemoved(rel string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.remove(rel)
+}
+
+// DirRemoved is called by the watcher when a directory has gone, which
+// takes every file under it without an event for each.
+func (h *Hub) DirRemoved(rel string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for p := range h.files {
+		if !strings.HasPrefix(p, rel+"/") {
+			continue
+		}
+		if err := h.remove(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *Hub) remove(rel string) error {
 	if h.closed || !h.files[rel] {
 		return nil
 	}

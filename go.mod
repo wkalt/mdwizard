@@ -3,6 +3,8 @@ module mdwizard
 go 1.23.6
 
 require (
+	github.com/coder/websocket v1.8.15
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/stretchr/testify v1.12.1
 	github.com/yuin/goldmark v1.8.7
 	modernc.org/sqlite v1.37.1

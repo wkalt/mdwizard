@@ -21,9 +21,11 @@ const (
 	AuthorUser  = "user"
 	AuthorAgent = "agent"
 
-	// replica is the client ID of the server's own CRDT replica. Its state
-	// is persistent, so the one ID is safe to reuse across restarts.
-	replica = "server"
+	// ReplicaID is the client ID of the server's own CRDT replica. Its
+	// state is persistent, so the one ID is safe to reuse across restarts.
+	// No browser may use it.
+	ReplicaID = "server"
+	replica   = ReplicaID
 )
 
 // Config is how a Hub is set up.

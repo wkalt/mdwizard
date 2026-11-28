@@ -18,8 +18,8 @@ func IsMarkdown(name string) bool {
 	return ext == ".md" || ext == ".markdown"
 }
 
-// skipDir reports directories that are never scanned or watched.
-func skipDir(name string) bool {
+// SkipDir reports directories that are never scanned or watched.
+func SkipDir(name string) bool {
 	return strings.HasPrefix(name, ".") || name == "node_modules"
 }
 
@@ -60,7 +60,7 @@ func (h *Hub) resolveDoc(rel string) (string, error) {
 		return "", fmt.Errorf("%w: %q is not markdown", ErrPath, rel)
 	}
 	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
-		if skipDir(part) {
+		if SkipDir(part) {
 			return "", fmt.Errorf("%w: %q", ErrPath, rel)
 		}
 	}
@@ -70,7 +70,7 @@ func (h *Hub) resolveDoc(rel string) (string, error) {
 // AssetPath maps a path under the root to a file that may be read.
 func (h *Hub) AssetPath(rel string) (string, error) {
 	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
-		if skipDir(part) {
+		if SkipDir(part) {
 			return "", fmt.Errorf("%w: %q", ErrPath, rel)
 		}
 	}
