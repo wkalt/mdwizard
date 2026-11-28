@@ -259,3 +259,20 @@ test("fenced code is highlighted", async ({ page, serve }) => {
   await expectFile(served, "a.md", "```js\nconst answers = 42; // a comment\n```\n\n```\nplain\n```\n");
   await expect(code.locator(".hljs-keyword")).toHaveText("const");
 });
+
+test("pasted markdown text becomes what it says", async ({ page, serve }) => {
+  const served = await serve({ "a.md": "Before.\n" });
+  await open(page, served);
+  await cursorAfter(page, "Before.");
+  await page.keyboard.press("Enter");
+  const pasted = "## Pasted\n\n- one\n- two with **bold**\n\n| a | b |\n| - | - |\n| 1 | 2 |";
+  await page.evaluate((text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    document.querySelector(".document")!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, pasted);
+  await expect(doc(page).locator("h2")).toHaveText("Pasted");
+  await expect(doc(page).locator("li")).toHaveCount(2);
+  await expect(doc(page).locator("table")).toBeVisible();
+  await expectFile(served, "a.md", "Before.\n\n" + pasted + "\n");
+});

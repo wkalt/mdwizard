@@ -122,3 +122,12 @@ test("the page opened without the token shows how to get in, and nothing else", 
   await expect(page.locator("body")).not.toContainText("Private");
   await context.close();
 });
+
+test("an empty directory waits for its first file", async ({ page, serve }) => {
+  const served = await serve({});
+  await page.goto(served.url);
+  await expect(page.locator(".tree")).toContainText("No markdown files here yet.");
+  served.write("first.md", "# The first file\n");
+  await expect(doc(page).locator("h1")).toHaveText("The first file");
+  await expect(files(page)).toHaveText(["first.md"]);
+});

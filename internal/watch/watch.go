@@ -109,7 +109,9 @@ func (w *Watcher) addTree(dir string, announce bool) error {
 		if announce {
 			w.schedule(path, settle)
 		} else if info, err := e.Info(); err == nil {
+			w.mu.Lock()
 			w.sizes[path] = info.Size()
+			w.mu.Unlock()
 		}
 		return nil
 	})
