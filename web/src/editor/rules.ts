@@ -38,6 +38,31 @@ const task = new InputRule(/^\[([ xX])\]\s$/, (state, match, start, end) => {
   return tr.setNodeMarkup($start.before(-1), undefined, { ...item.attrs, checked: match[1] !== " " });
 });
 
+// Typing [text](address) makes a link, and ![alt](address) an image.
+const link = new InputRule(/(^|[^!\\])\[([^\]]+)\]\(([^)\s]+)\)$/, (state, match, start, end) => {
+  const [, lead, text, href] = match;
+  if (state.doc.resolve(start).parent.type.spec.code) return null;
+  return state.tr.replaceWith(start + lead.length, end, schema.text(text, [marks.link.create({ href })]));
+});
+
+const image = new InputRule(/!\[([^\]]*)\]\(([^)\s]+)\)$/, (state, match, start, end) => {
+  if (state.doc.resolve(start).parent.type.spec.code) return null;
+  return state.tr.replaceWith(start, end, nodes.image.create({ alt: match[1], src: match[2] }));
+});
+
+/*
+A web address followed by a space becomes a link, as GFM reads it. Without
+this the address would be written to the file escaped, to keep it the plain
+text the editor was showing. Punctuation after the address is not part of it.
+*/
+const address = new InputRule(/(^|\s)(https?:\/\/[^\s<]*[^\s<.,;:!?)\]'"])[.,;:!?)\]'"]*\s$/, (state, match, start, end) => {
+  const [, lead, url] = match;
+  const from = start + lead.length;
+  const $from = state.doc.resolve(from);
+  if ($from.parent.type.spec.code || marks.link.isInSet($from.marksAcross(state.doc.resolve(end)) ?? [])) return null;
+  return state.tr.addMark(from, from + url.length, marks.link.create({ href: url })).insertText(" ", end);
+});
+
 export function rules(): Plugin {
   return inputRules({
     rules: [
@@ -53,6 +78,9 @@ export function rules(): Plugin {
       textblockTypeInputRule(/^```([\w+#.-]*)\s$/, nodes.code_block, (m) => ({ info: m[1] })),
       rule,
       task,
+      image,
+      link,
+      address,
       markRule(/(^|[\s(])\*\*([^*\s][^*]*?)\*\*$/, marks.strong),
       markRule(/(^|[\s(])\*([^*\s][^*]*?)\*$/, marks.em),
       markRule(/(^|[\s(])_([^_\s][^_]*?)_$/, marks.em),

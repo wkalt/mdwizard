@@ -3,8 +3,9 @@
 
 .PHONY: build web test test-go test-web test-e2e check
 
+# CGO_ENABLED=0 proves the binary needs no C toolchain and no shared libraries.
 build: web
-	go build -o mdwizard .
+	CGO_ENABLED=0 go build -o mdwizard .
 
 web: web/node_modules
 	cd web && node build.mjs

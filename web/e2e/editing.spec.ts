@@ -141,6 +141,8 @@ const constructs: [string, (page: import("@playwright/test").Page) => Promise<vo
     await p.keyboard.type("second");
   }, "first\n\nsecond\n"],
   ["text that looks like markdown stays text", async (p) => p.keyboard.type("2 * 3 * 4 and a_b_c and [x] <y>"), "2 \\* 3 \\* 4 and a_b_c and \\[x] \\<y>\n"],
+  ["link by typing", async (p) => p.keyboard.type("see [the docs](https://example.com/docs) now"), "see [the docs](https://example.com/docs) now\n"],
+  ["image by typing", async (p) => p.keyboard.type("a ![small logo](img/logo.png) here"), "a ![small logo](img/logo.png) here\n"],
   ["table from the toolbar", async (p) => {
     await p.locator('[data-cmd="table"]').click();
     await p.keyboard.press("Tab");
@@ -220,4 +222,40 @@ test("undo takes back the user's edits and no one else's", async ({ page, serve 
   await expect(doc(page)).not.toContainText("USER");
   await expect(doc(page)).toContainText("second AGENT line");
   await expectFile(served, "a.md", "first line\n\nsecond AGENT line\n");
+});
+
+test("a typed address becomes a link", async ({ page, serve }) => {
+  const served = await serve({ "a.md": "" });
+  await open(page, served);
+  await doc(page).click();
+  await page.keyboard.type("see https://example.com/page, or http://x.test/a?b=1 for more");
+  await expect(doc(page).locator("a")).toHaveText(["https://example.com/page", "http://x.test/a?b=1"]);
+  await expectFile(served, "a.md", "see <https://example.com/page>, or <http://x.test/a?b=1> for more\n");
+  const shown = await doc(page).innerHTML();
+  await page.reload();
+  await expect(page.locator(".status")).toHaveText("Saved");
+  expect(await doc(page).innerHTML()).toBe(shown);
+});
+
+test("a bare address already in a file shows as a link and is left as written", async ({ page, serve }) => {
+  const served = await serve({ "a.md": "Go to https://example.com/page today.\n" });
+  await open(page, served);
+  await expect(doc(page).locator("a")).toHaveText("https://example.com/page");
+  await cursorAfter(page, "today");
+  await page.keyboard.type(" please");
+  await expectFile(served, "a.md", "Go to https://example.com/page today please.\n");
+});
+
+test("fenced code is highlighted", async ({ page, serve }) => {
+  const served = await serve({ "a.md": "```js\nconst answer = 42; // a comment\n```\n\n```\nplain\n```\n" });
+  await open(page, served);
+  const code = doc(page).locator("pre").first();
+  await expect(code.locator(".hljs-keyword")).toHaveText("const");
+  await expect(code.locator(".hljs-number")).toHaveText("42");
+  await expect(code.locator(".hljs-comment")).toHaveText("// a comment");
+  await expect(doc(page).locator("pre").nth(1).locator("[class^=hljs]")).toHaveCount(0);
+  await cursorAfter(page, "answer");
+  await page.keyboard.type("s");
+  await expectFile(served, "a.md", "```js\nconst answers = 42; // a comment\n```\n\n```\nplain\n```\n");
+  await expect(code.locator(".hljs-keyword")).toHaveText("const");
 });

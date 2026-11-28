@@ -185,3 +185,26 @@ func TestStaleWriteAfterAnEarlierAgentWriteStillMerges(t *testing.T) {
 	}
 	assert.Equal(t, e.text("a.md"), e.read("a.md"))
 }
+
+/*
+TestAgentWritingTwiceFromItsOwnFile: the agent writes, the server merges in
+what the user had typed and writes that back, and the agent, which has not
+read the file again, writes a second time from its own first version.
+*/
+func TestAgentWritingTwiceFromItsOwnFile(t *testing.T) {
+	e := newEnv(t, map[string]string{"a.md": staleDoc})
+	b := e.browser("t1", "a.md")
+	b.replace("Third", "Third and last") // typed, not yet on disk
+	first := strings.Replace(staleDoc, "First", "Opening", 1)
+	e.agent("a.md", first)
+	b.pump()
+	b.replace("Second", "Second, typed meanwhile,")
+	e.agent("a.md", strings.Replace(first, "of the notes.\n\nSecond", "of my notes.\n\nSecond", 1))
+	b.pump()
+	text := e.text("a.md")
+	for _, want := range []string{"Opening paragraph of my notes", "Second, typed meanwhile, paragraph", "Third and last paragraph"} {
+		assert.Contains(t, text, want)
+	}
+	assert.Equal(t, text, e.read("a.md"))
+	assert.Equal(t, text, b.doc.Text())
+}

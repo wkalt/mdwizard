@@ -83,6 +83,21 @@ func TestWatcher(t *testing.T) {
 			f.WriteString("rewritten")
 			f.Close()
 		}, []string{"changed a.md rewritten"}},
+		{"slow rewrite in place is one report of the final content", func(root string) {
+			os.WriteFile(filepath.Join(root, "a.md"), []byte(strings.Repeat("long ", 40)), 0o644)
+			time.Sleep(200 * time.Millisecond)
+			f, _ := os.OpenFile(filepath.Join(root, "a.md"), os.O_WRONLY|os.O_TRUNC, 0o644)
+			time.Sleep(150 * time.Millisecond)
+			f.WriteString("par")
+			time.Sleep(150 * time.Millisecond)
+			f.WriteString("tial then " + strings.Repeat("whole ", 40))
+			f.Close()
+		}, []string{"changed a.md " + strings.Repeat("long ", 40), "changed a.md partial then " + strings.Repeat("whole ", 40)}},
+		{"a file cut to under half is reported, a little later", func(root string) {
+			os.WriteFile(filepath.Join(root, "a.md"), []byte(strings.Repeat("long ", 40)), 0o644)
+			time.Sleep(200 * time.Millisecond)
+			os.WriteFile(filepath.Join(root, "a.md"), []byte("short"), 0o644)
+		}, []string{"changed a.md " + strings.Repeat("long ", 40), "changed a.md short"}},
 		{"file left empty is reported in the end", func(root string) {
 			os.WriteFile(filepath.Join(root, "a.md"), nil, 0o644)
 		}, []string{"changed a.md "}},
@@ -109,7 +124,7 @@ func TestWatcher(t *testing.T) {
 			root, rec := start(t)
 			c.act(root)
 			assert.Eventually(t, func() bool { return len(rec.events()) >= len(c.want) }, 2*time.Second, 10*time.Millisecond)
-			time.Sleep(400 * time.Millisecond)
+			time.Sleep(500 * time.Millisecond)
 			assert.Equal(t, c.want, rec.events())
 		})
 	}

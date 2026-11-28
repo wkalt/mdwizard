@@ -30,6 +30,10 @@ const (
 	// writer that truncates and rewrites leaves it empty for a moment, and
 	// reading it then would look like everything had been deleted.
 	emptySettle = 250 * time.Millisecond
+	// shrinkSettle is the same idea for a file that is suddenly less than
+	// half its size: it may be partway through being rewritten. A real
+	// deletion of half a document costs this much extra delay.
+	shrinkSettle = 300 * time.Millisecond
 )
 
 // Watcher watches a directory tree.
@@ -46,6 +50,8 @@ type Watcher struct {
 	// dirs are the directories being watched, so that the removal of
 	// some other non-markdown name is not taken for one.
 	dirs map[string]bool
+	// sizes are the sizes of files as last reported.
+	sizes map[string]int64
 }
 
 // Options configures a Watcher.
@@ -67,7 +73,7 @@ func New(o Options) (*Watcher, error) {
 	}
 	w := &Watcher{
 		root: o.Root, fs: fw, sink: o.Sink, accept: o.Accept, skip: o.Skip, report: o.Report,
-		timers: map[string]*time.Timer{}, dirs: map[string]bool{},
+		timers: map[string]*time.Timer{}, dirs: map[string]bool{}, sizes: map[string]int64{},
 	}
 	if err := w.addTree(o.Root, false); err != nil {
 		fw.Close()
@@ -97,8 +103,13 @@ func (w *Watcher) addTree(dir string, announce bool) error {
 			w.dirs[path] = true
 			return nil
 		}
-		if announce && w.accept(e.Name()) {
+		if !w.accept(e.Name()) {
+			return nil
+		}
+		if announce {
 			w.schedule(path, settle)
+		} else if info, err := e.Info(); err == nil {
+			w.sizes[path] = info.Size()
 		}
 		return nil
 	})
@@ -184,6 +195,7 @@ func (w *Watcher) schedule(path string, delay time.Duration) {
 func (w *Watcher) fire(path string, waited time.Duration) {
 	w.mu.Lock()
 	delete(w.timers, path)
+	last := w.sizes[path]
 	w.mu.Unlock()
 	rel, ok := w.rel(path)
 	if !ok {
@@ -191,12 +203,34 @@ func (w *Watcher) fire(path string, waited time.Duration) {
 	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
+		w.forgetSize(path)
 		w.check(w.sink.FileRemoved(rel))
 		return
 	}
-	if info.Size() == 0 && waited < emptySettle {
-		w.schedule(path, emptySettle)
+	if wait := unsettled(info.Size(), last); wait > waited {
+		w.schedule(path, wait)
 		return
 	}
+	w.mu.Lock()
+	w.sizes[path] = info.Size()
+	w.mu.Unlock()
 	w.check(w.sink.FileChanged(rel))
+}
+
+// unsettled is how long a file of this size should have been quiet before
+// it is believed, given the size it had when last reported.
+func unsettled(size, last int64) time.Duration {
+	switch {
+	case size == 0:
+		return emptySettle
+	case size*2 < last:
+		return shrinkSettle
+	}
+	return settle
+}
+
+func (w *Watcher) forgetSize(path string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.sizes, path)
 }

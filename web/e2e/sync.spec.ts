@@ -1,3 +1,5 @@
+import { closeSync, openSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { join } from "node:path";
 import { cursorAfter, doc, expect, expectFile, open, test } from "./harness";
 
 const TEXT = "# Notes\n\nThe quick brown fox jumps over the lazy dog.\n\nSecond paragraph stays here.\n";
@@ -156,3 +158,46 @@ test("the file is never seen half-written", async ({ page, serve }) => {
   expect(reads).toBeGreaterThan(100);
   expect(bad).toEqual([]);
 });
+
+// The ways a program replaces a file. However the agent's tool does it, a
+// write based on a stale read has to merge the same way.
+const writers: [string, (path: string, content: string) => Promise<void>][] = [
+  [
+    "a temporary file renamed over it",
+    async (path, content) => {
+      writeFileSync(path + ".tmp", content);
+      renameSync(path + ".tmp", path);
+    },
+  ],
+  [
+    "truncating and rewriting in place, slowly",
+    async (path, content) => {
+      const fd = openSync(path, "w");
+      await new Promise((r) => setTimeout(r, 150));
+      writeSync(fd, content.slice(0, 20));
+      await new Promise((r) => setTimeout(r, 150));
+      writeSync(fd, content.slice(20));
+      closeSync(fd);
+    },
+  ],
+];
+
+for (const [how, write] of writers) {
+  test(`a stale whole-file write keeps the user's edits: ${how}`, async ({ page, serve }) => {
+    const served = await serve({ "a.md": TEXT });
+    await open(page, served);
+    const readByAgent = served.read("a.md");
+    await cursorAfter(page, "Second paragraph");
+    await page.keyboard.type(", edited by the user,");
+    await expectFile(served, "a.md", TEXT.replace("Second paragraph", "Second paragraph, edited by the user,"));
+
+    await write(join(served.dir, "a.md"), readByAgent.replace("lazy", "sleepy"));
+    const want = TEXT.replace("lazy", "sleepy").replace("Second paragraph", "Second paragraph, edited by the user,");
+    await expectFile(served, "a.md", want);
+    await expect(doc(page)).toContainText("the sleepy dog");
+    await expect(doc(page)).toContainText("Second paragraph, edited by the user, stays here.");
+    // And the user is still where they were.
+    await page.keyboard.type(" still");
+    await expectFile(served, "a.md", want.replace("by the user,", "by the user, still"));
+  });
+}
