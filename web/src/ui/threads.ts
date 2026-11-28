@@ -1,7 +1,6 @@
-import type { Thread } from "./api";
+import type { Segment, Thread } from "./api";
 import { renderDiff } from "./diffview";
 import { clear, h, when } from "./dom";
-import type { Segment } from "./api";
 
 export interface ThreadActions {
   reply(id: number, body: string): Promise<unknown>;
@@ -192,7 +191,7 @@ export class ThreadPanel {
     show.addEventListener("click", async () => {
       const old = card.querySelector(".diff");
       if (old) return old.remove();
-      card.append(renderDiff(await this.actions.changes(t)));
+      card.append(renderDiff(await this.actions.changes(t), "compact"));
     });
     return h("div", { class: "buttons" }, show, reopen);
   }

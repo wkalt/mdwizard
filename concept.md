@@ -61,11 +61,17 @@ agent as the second collaborator.
       .mdwizard/
         mdwizard.db          SQLite database
         server.json          address + token of the running server
+        session.json         the token and port, kept between runs
         .gitignore           contains "*", so the directory ignores itself
 
 `server.json` is how the CLI finds the server: it walks up from the working
 directory to the nearest `.mdwizard/`. It is written at startup with mode 0600
-and removed on shutdown.
+and removed on shutdown. Before trusting it, the CLI asks the server at that
+address which directory it serves; a file left by a killed server, or a port
+since taken by something else, reads as "no server running".
+
+Directories whose name starts with a dot, and `node_modules`, are not served
+or watched. Symlinks are never followed, whether to a file or a directory.
 
 ## Editing
 
@@ -73,9 +79,9 @@ and removed on shutdown.
 
 The document view is the editor. It is built on ProseMirror, with the markdown
 parsed in the browser by a parser that reports exact source offsets for every
-node (remark). Those offsets are what tie the editor to the source text: they
-map a selection to a source range for comments, and a changed node to the
-source range it replaces.
+node (micromark and mdast, the parser behind remark). Those offsets are what
+tie the editor to the source text: they map a selection to a source range for
+comments, and a changed node to the source range it replaces.
 
 **Source fidelity is the hard requirement.** The agent reads and edits the raw
 file, so a human fixing one typo must not reformat the rest of the document.
@@ -86,8 +92,22 @@ file, so a human fixing one typo must not reformat the rest of the document.
 - Anything the editor has no node type for (raw HTML, frontmatter, unknown
   extensions) is kept as an opaque block showing its source, editable as plain
   text. Nothing is ever dropped because the editor did not understand it.
-- Reserialized blocks follow one fixed style (`-` bullets, `*` emphasis, ATX
-  headings).
+- A changed block is not simply rewritten in the editor's own style (`-`
+  bullets, `*` emphasis, ATX headings, unpadded tables). The user's change is
+  worked out in that style and then applied to the block's original text with
+  a three-way merge, so a list written with `*` bullets keeps them when one
+  item is edited. If the result does not read back as what the editor shows,
+  the plain rewrite is used instead.
+- An edit is narrowed to the characters that changed. Typing a letter into a
+  word inserts one character; it does not replace the word.
+- After a pause in typing, blocks the user changed are parsed again and
+  compared with the editor. If they differ, the editor is corrected to match
+  the source. The block holding the cursor is left until the cursor moves on,
+  because it may be in a state markdown cannot express, such as an empty
+  paragraph.
+- The editor has two states markdown cannot hold, and both stay local until
+  they resolve: an empty paragraph takes up no source at all, and trailing
+  spaces in a paragraph are kept in the source as plain spaces.
 
 ### Line wrapping
 
@@ -154,7 +174,14 @@ text, with no central arbiter deciding who wins.
   and turns the diff into operations authored by the agent.
 - **Server.** Integrates operations, relays them to the other clients, and
   writes the disk text atomically (temp file plus rename, so the agent never
-  reads a half-written file).
+  reads a half-written file). Operations are stored before they are relayed
+  or written out, so a browser never holds state the server could lose.
+
+A browser numbers its batches of operations and keeps each until the server
+echoes it back. After a reconnect it says how far through the server's log it
+got, receives what it missed (or the whole state, if the log has been
+compacted past that point), and sends again whatever was not acknowledged.
+Applying an operation twice does nothing, so this is safe.
 
 What concurrent edits do:
 
@@ -202,12 +229,34 @@ unaware of what the user typed in between. Diffed against head, that write
 would look like the agent deleting the user's recent work.
 
 A CRDT does not solve this by itself: a file write carries no record of what
-the agent had read. The server therefore keeps recent states of the text and
-picks the agent's base by looking for the one the incoming content is closest
-to. If the content is a small change against an older state and a large one
-against head, the older state is the base. The diff then only contains what
-the agent really changed, and the user's intervening edits are untouched. This
-is a heuristic; when it is wrong, history has both sides.
+the agent had read. The server therefore keeps the states the file has had
+since the agent last wrote it, and picks the agent's base by looking for the
+one the incoming content is closest to. If the content is a small change
+against an older state and a larger one against head, the older state is the
+base. The agent's change relative to that base is then merged with what has
+happened since, the way the CRDT would merge two concurrent edits: what
+either side deleted is gone, what either side inserted is kept.
+
+Three rules keep the heuristic from doing harm:
+
+- Only states since the agent's own last write are candidates. Otherwise an
+  agent taking back something it wrote would produce a file equal to an older
+  state, and be read as having written from it.
+- An older state is only chosen when the incoming content is mostly that
+  state. A write that replaces most of the document is applied as written.
+- Ties go to head.
+
+When a merge happens, the file exactly as the agent wrote it is kept as a
+version of its own, so history has both sides.
+
+Known limit: if the user adds some words and the agent then writes a file
+that differs from the current one only in not having those words, the server
+cannot tell a stale write from a deliberate deletion. It keeps the user's
+words.
+
+The watcher also has to avoid reading a file partway through being written.
+It waits for a file to be quiet for a moment before reading it, longer if the
+file is empty or has suddenly lost more than half its size.
 
 `mdwizard guide` also tells the agent to re-read a file immediately before
 editing and to prefer targeted edits over whole-file rewrites.
@@ -217,10 +266,11 @@ editing and to prefer targeted edits over whole-file rewrites.
 - A version is a full snapshot of a document's text with its author (`agent`,
   or the name of a human editor) and time span. Markdown is small; snapshots
   keep the design simple and make a diff a pure function of two versions.
-- With continuous sync there is no save to hang a version on, so edits are
-  coalesced: consecutive changes by the same author with no long pause between
-  them extend the current version. A new version starts when the author
-  changes, after an idle gap, or when a thread is created or resolved.
+- With continuous sync there is no save to hang a version on, so the user's
+  edits are coalesced: consecutive changes with no long pause between them
+  extend the current version. A new version starts when the author changes,
+  after an idle gap, or when a thread is created or resolved.
+- Each write by the agent is a version of its own.
 - Anything not written through the browser is attributed to the agent.
 - Any two versions can be diffed. The UI has a history panel with the version
   list and a diff view, by default each version against its predecessor.
@@ -275,6 +325,7 @@ plus the quoted text and a short prefix and suffix of context.
     mdwizard show <thread>                      one thread in full
     mdwizard reply <thread> <message>           reply without resolving
     mdwizard resolve <thread> [message]         resolve, optionally with a reply
+    mdwizard url                                print the URL again
     mdwizard guide                              the agent workflow, start to finish
 
 - Output is JSON by default for every command the agent reads from, with a
@@ -286,6 +337,9 @@ plus the quoted text and a short prefix and suffix of context.
   is everything needed to act on it without a second call.
 - `wait` exits 0 with threads, or with a distinct exit code on timeout, so it
   can be run in a loop or as a background command.
+- Exit codes: 0 success, 1 error, 2 `wait` timed out, 3 no server running.
+- Each thread carries the absolute path of its file as well as the path
+  relative to the served directory, so the agent can open it from anywhere.
 
 ### Agent workflow
 
@@ -315,7 +369,9 @@ output alone.
   of open threads per file.
 - **Centre**: the document, always editable, with highlights on commented
   ranges. The agent's changes appear in place as they land, briefly marked so
-  the user notices them.
+  the user notices them. A toolbar and the usual shortcuts cover formatting,
+  and typing markdown (`# `, `- `, `**bold**`, a pasted or typed address)
+  turns into what it means.
 - **Sidebar, right**: threads for the current document, positioned next to
   their anchors; outdated and resolved threads grouped separately.
 - **History**: version list for the current document and a diff view.
@@ -327,8 +383,11 @@ output alone.
 
 - GFM: tables, task lists, strikethrough, autolinks. Fenced code with syntax
   highlighting.
-- Relative links between documents navigate within the app. Relative images
-  are served from the root.
+- Relative links between documents navigate within the app, on Ctrl or Cmd
+  click; a plain click places the cursor. Relative images are served from the
+  root.
+- Images on other hosts are not loaded; they show as their alt text. The page
+  makes no request to anywhere but the server it came from.
 - Raw HTML is shown as source, not rendered.
 - Not in v1: mermaid, math, a raw-source editing mode.
 
@@ -338,62 +397,92 @@ Comments are prompt input to an agent that usually has shell access, so the
 write path to the comment store has to be closed to everything except the
 user's own browser tab and the CLI.
 
-- `serve` generates a random token per run. It is in the printed URL and in
-  `server.json`; the browser exchanges it for a cookie. All API calls and the
-  WebSocket need it.
+- Each served directory has a random token, generated on first run and kept
+  in `.mdwizard/session.json` (mode 0600) with the port. It is in the printed
+  URL and in `server.json`; the browser exchanges it for an HttpOnly,
+  SameSite=Strict cookie. All API calls and the WebSocket need it. Keeping
+  the token and port between runs is what lets a tab left open carry on after
+  the server is restarted.
+- The CLI authenticates with the token as a bearer header, the browser with
+  the cookie. Which one it was decides whether a message is from the agent or
+  the user.
 - Requests are checked against the expected Host and Origin, which blocks
   other websites from reaching the local port and blocks DNS rebinding.
 - Default bind is 127.0.0.1. Binding to 0.0.0.0 is allowed and prints a
   warning; the token is then the only thing protecting the server on the LAN.
-- All file access is confined to the root. Only markdown files are writable.
+- All file access is confined to the root. Only markdown files are writable,
+  and besides them only images are readable. Symlinks are refused.
+- The page is served with a content security policy that allows scripts and
+  connections only from the server itself. Link targets other than http,
+  https, mailto and relative paths are never put in an href.
 
 ## Stack
 
 - **Go**, single binary. Frontend assets embedded with `go:embed`.
 - **SQLite** through a pure-Go driver (`modernc.org/sqlite`), so there is no
   cgo and cross-compiling stays trivial.
-- **fsnotify** for file watching.
+- **fsnotify** for file watching, **coder/websocket** for the socket.
 - **goldmark** on the server, for block structure only: finding the soft line
   breaks to remove and the blocks to wrap. It renders nothing.
-- **TypeScript** frontend, no UI framework, bundled with esbuild. The bundle is
-  built before `go build`, so installing the binary does not require node.
-- **ProseMirror** for the editor, **remark** for parsing markdown.
+- **TypeScript** frontend, no UI framework, bundled with esbuild. The built
+  bundle is committed in `web/dist`, so `go build` needs no node.
+- **ProseMirror** for the editor (with prosemirror-tables), **micromark** and
+  **mdast** for parsing and writing markdown, **lowlight** for highlighting.
+- Tests: testify in Go, node's test runner in TypeScript, Playwright driving
+  the system's Chrome for the browser.
 - Written in-house, because they are the core of the product: the sequence
   CRDT (Go and TypeScript), diff and line wrapping (Go), and the mapping
   between editor nodes and source ranges (TypeScript).
 
 ## Data model
 
-    documents(id, path, crdt_state, created_at, deleted_at)
-    versions(id, document_id, content, hash, author, started_at, ended_at)
+    documents(id, path, crdt_state, crdt_seq, disk_hash, disk_seq,
+              created_at, deleted_at)
+    ops(document_id, seq, data)
+    versions(id, document_id, content, hash, author, pinned,
+             started_at, ended_at)
     threads(id, document_id, status, created_version_id, resolved_version_id,
             quote, prefix, suffix, start_pos, end_pos, outdated,
             created_at, resolved_at)
     messages(id, thread_id, author, body, created_at)
 
+`ops` is the log of operation batches since the stored `crdt_state`; the two
+together are a document's replica, and the log is folded into the state from
+time to time. `disk_hash` and `disk_seq` record what the file held when the
+server last read or wrote it, which is how a restart tells an edit made while
+it was down from an edit it had stored but not yet written out. A pinned
+version is one a thread refers to; it is never extended.
+
 `author` is a free-form name rather than a two-value flag, so more human
 editors need no schema change. Schema changes go through numbered migrations
 from the first version.
 
-## Risks
+## Risks and known limits
 
-- **Markdown round-tripping.** WYSIWYG editors normally rewrite the whole file
-  in their own style. The block-level fidelity rules above are what prevent
-  that, and they are the largest piece of frontend work. This should be
-  prototyped first, against real documents.
-- **Stale agent writes.** Base detection is a heuristic. It needs testing
-  against the way real agents write files.
+- **Stale agent writes.** Base detection is a heuristic, described above with
+  the case it cannot decide. History has both sides whenever it merges.
 - **Two CRDT implementations.** The Go and TypeScript versions must agree
-  exactly or replicas diverge. The shared conformance cases, plus randomized
-  convergence tests run across both, are what guard this.
-- **Two markdown parsers.** remark in the browser and goldmark on the server
-  can disagree at the edges about what is a paragraph. The server only uses
-  its parse to decide which newlines are soft breaks, and leaves any doubtful
-  one in place, so a disagreement costs an unwrapped line, not a corrupted
-  document.
+  exactly or replicas diverge. The shared conformance cases, plus a
+  randomized convergence test that runs both together, are what guard this.
+- **Two markdown parsers.** micromark in the browser and goldmark on the
+  server can disagree at the edges about what is a paragraph. The server only
+  uses its parse to decide which newlines are soft breaks, and leaves any
+  doubtful one in place, so a disagreement costs an unwrapped line, not a
+  corrupted document.
 - **Merge quality.** A text CRDT guarantees convergence, not valid markdown.
   When both sides touch the same construct (a table row, a link) the result
   can be syntactically odd. History is the safety net.
+
+TODO, none of them needed for one user and one agent:
+
+- Deleted text is kept in the CRDT as tombstones for ever. They cost a few
+  bytes per edit and are never collected.
+- A change from elsewhere re-parses a window of blocks around it, which is
+  cheap; a change to link definitions re-parses the whole document.
+- Renames are a delete plus a new document.
+- There is no presence, and nothing in the UI names a second human, though
+  the sync layer and the schema allow one.
+- Images can be typed or pasted as markdown; there is no upload.
 
 ## Completion criteria
 
@@ -527,7 +616,9 @@ logical text and back with no edits in between.
 ### Directory
 
 - D1. Every markdown file under the root, at any depth, is listed and
-  editable. `.mdwizard/` and non-markdown files are not listed.
+  editable. Non-markdown files are not listed, and neither is anything under
+  `.mdwizard/`, another directory whose name starts with a dot, or
+  `node_modules`.
 - D2. Files created, deleted or changed on disk while the server runs are
   reflected in the file tree and in open documents without a reload.
 - D3. Relative links between documents navigate inside the app; relative
