@@ -1,7 +1,7 @@
 import { lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import type { MarkType, NodeType, Node as PMNode } from "prosemirror-model";
 import { liftListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
-import { TextSelection, type Command, type EditorState } from "prosemirror-state";
+import { TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
 import { schema } from "../markdown/schema";
 
 const { nodes, marks } = schema;
@@ -76,9 +76,28 @@ export const splitItem: Command = (state, dispatch) => {
 };
 
 export const insertRule: Command = (state, dispatch) => {
-  dispatch?.(state.tr.replaceSelectionWith(nodes.horizontal_rule.create()).scrollIntoView());
+  if (!dispatch) return true;
+  const rule = nodes.horizontal_rule.create();
+  const tr = state.tr.replaceSelectionWith(rule);
+  tr.doc.descendants((node, pos) => {
+    if (node === rule) afterRule(tr, pos);
+    return node !== rule;
+  });
+  dispatch(tr.scrollIntoView());
   return true;
 };
+
+/**
+ * Puts the cursor in the paragraph after a rule at pos, adding one if the
+ * rule is the last thing there. A rule cannot hold the cursor, and typing
+ * with it selected would replace it.
+ */
+export function afterRule(tr: Transaction, pos: number): void {
+  const after = pos + 1;
+  const next = tr.doc.resolve(after).nodeAfter;
+  if (!next?.isTextblock) tr.insert(after, nodes.paragraph.create());
+  tr.setSelection(TextSelection.create(tr.doc, after + 1));
+}
 
 export const insertBreak: Command = (state, dispatch) => {
   if (state.selection.$from.parent.type.spec.code) return false;
@@ -95,6 +114,11 @@ export const insertTable: Command = (state, dispatch) => {
   ]);
   if (!dispatch) return true;
   const tr = state.tr.replaceSelectionWith(table);
+  // Leave the cursor in the first cell, wherever the table ended up.
+  tr.doc.descendants((node, pos) => {
+    if (node === table) tr.setSelection(TextSelection.create(tr.doc, pos + 3));
+    return node !== table;
+  });
   dispatch(tr.scrollIntoView());
   return true;
 };

@@ -132,28 +132,35 @@ export async function open(page: Page, served: Served, path?: string): Promise<v
 
 /** Puts the cursor right after the first occurrence of text in the document. */
 export async function cursorAfter(page: Page, text: string): Promise<void> {
-  await selectText(page, text);
-  await page.keyboard.press("ArrowRight");
+  await select(page, text, true);
 }
 
 /** Selects the first occurrence of text in the document, as a drag would. */
 export async function selectText(page: Page, text: string): Promise<void> {
-  await doc(page).evaluate((root, needle) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const at = node.textContent!.indexOf(needle);
-      if (at < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + needle.length);
-      const sel = window.getSelection()!;
-      sel.removeAllRanges();
-      sel.addRange(range);
-      (root as HTMLElement).focus();
-      return;
-    }
-    throw new Error(`text not found: ${needle}`);
-  }, text);
+  await select(page, text, false);
+}
+
+async function select(page: Page, text: string, collapse: boolean): Promise<void> {
+  // Focus first: on focus the editor puts its own selection back.
+  await doc(page).focus();
+  await doc(page).evaluate(
+    (root, [needle, collapse]) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent!.indexOf(needle as string);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, collapse ? at + (needle as string).length : at);
+        range.setEnd(node, at + (needle as string).length);
+        const sel = window.getSelection()!;
+        sel.removeAllRanges();
+        sel.addRange(range);
+        return;
+      }
+      throw new Error(`text not found: ${needle}`);
+    },
+    [text, collapse] as const,
+  );
 }
 
 /** Waits for the file to have the given content. */

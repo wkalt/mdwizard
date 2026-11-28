@@ -84,7 +84,8 @@ export class DocSync {
     if (ev.path !== this.path) return;
     switch (ev.t) {
       case "doc":
-        return this.whole(ev.state as Op[], ev.seq ?? 0);
+        // An empty document arrives with no state at all.
+        return this.whole((ev.state ?? []) as Op[], ev.seq ?? 0);
       case "sync": {
         if (!this.crdt) return;
         let changed = false;

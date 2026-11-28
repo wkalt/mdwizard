@@ -2,6 +2,7 @@ import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from
 import type { MarkType } from "prosemirror-model";
 import type { Plugin } from "prosemirror-state";
 import { schema } from "../markdown/schema";
+import { afterRule } from "./commands";
 
 const { nodes, marks } = schema;
 
@@ -23,7 +24,9 @@ function markRule(pattern: RegExp, type: MarkType): InputRule {
 const rule = new InputRule(/^(?:---|\*\*\*|___)$/, (state, _match, start, end) => {
   const $start = state.doc.resolve(start);
   if ($start.parent.type !== nodes.paragraph || $start.depth !== 1) return null;
-  return state.tr.replaceRangeWith($start.before(), end + 1, nodes.horizontal_rule.create());
+  const tr = state.tr.replaceRangeWith($start.before(), end + 1, nodes.horizontal_rule.create());
+  afterRule(tr, $start.before());
+  return tr;
 });
 
 // "[ ] " or "[x] " at the start of a list item makes it a task.

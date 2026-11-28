@@ -178,3 +178,35 @@ func TestDepthLimitStillProducesValidScript(t *testing.T) {
 	got := applySlices(a, b, Slices(a, b))
 	assert.Equal(t, b, got)
 }
+
+func TestSegments(t *testing.T) {
+	cases := []struct {
+		name string
+		a, b string
+		want []Segment
+	}{
+		{"no change", "one two\n", "one two\n", []Segment{{Same, "one two\n"}}},
+		{"whole words, not letters", "the colour red\n", "the color red\n", []Segment{{Same, "the "}, {Removed, "colour"}, {Added, "color"}, {Same, " red\n"}}},
+		{"adjacent changed words are one change", "in the third quarter of\n", "in the month of September of\n", []Segment{{Same, "in the "}, {Removed, "third quarter"}, {Added, "month of September"}, {Same, " of\n"}}},
+		{"insertion only", "a c\n", "a b c\n", []Segment{{Same, "a "}, {Added, "b "}, {Same, "c\n"}}},
+		{"deletion only", "a b c\n", "a c\n", []Segment{{Same, "a "}, {Removed, "b "}, {Same, "c\n"}}},
+		{"changes on separate lines stay separate", "a\nb\nc\n", "x\nb\ny\n", []Segment{{Removed, "a"}, {Added, "x"}, {Same, "\nb\n"}, {Removed, "c"}, {Added, "y"}, {Same, "\n"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := Segments(c.a, c.b)
+			assert.Equal(t, c.want, got)
+			var before, after strings.Builder
+			for _, s := range got {
+				if s.Op != Added {
+					before.WriteString(s.Text)
+				}
+				if s.Op != Removed {
+					after.WriteString(s.Text)
+				}
+			}
+			assert.Equal(t, c.a, before.String())
+			assert.Equal(t, c.b, after.String())
+		})
+	}
+}

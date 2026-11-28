@@ -18,6 +18,10 @@ tokenises inside the changed line ranges, so cost follows the size of the
 change and not the size of the document.
 */
 func Text(a, b string) []TextEdit {
+	return text(a, b, true)
+}
+
+func text(a, b string, tight bool) []TextEdit {
 	la, lb := Lines(a), Lines(b)
 	var out []TextEdit
 	pos, ai := 0, 0
@@ -27,12 +31,12 @@ func Text(a, b string) []TextEdit {
 		}
 		oldText := strings.Join(la[e.A0:e.A1], "")
 		newText := strings.Join(lb[e.B0:e.B1], "")
-		out = append(out, words(oldText, newText, pos)...)
+		out = append(out, words(oldText, newText, pos, tight)...)
 	}
 	return out
 }
 
-func words(a, b string, base int) []TextEdit {
+func words(a, b string, base int, tight bool) []TextEdit {
 	ta, tb := Tokens(a), Tokens(b)
 	var out []TextEdit
 	pos, ai := base, 0
@@ -45,7 +49,11 @@ func words(a, b string, base int) []TextEdit {
 			del += Units(ta[ai])
 		}
 		removed := strings.Join(ta[e.A0:e.A1], "")
-		out = append(out, narrow(TextEdit{Pos: pos, Del: del, Ins: strings.Join(tb[e.B0:e.B1], "")}, removed))
+		edit := TextEdit{Pos: pos, Del: del, Ins: strings.Join(tb[e.B0:e.B1], "")}
+		if tight {
+			edit = narrow(edit, removed)
+		}
+		out = append(out, edit)
 		pos += del
 	}
 	return out
@@ -111,23 +119,51 @@ const (
 	Added   = "+"
 )
 
-// Segments describes how a became b as alternating runs, for display.
+/*
+Segments describes how a became b as alternating runs, for a person to read.
+It differs from Text in two ways that make it worse for merging and better
+for reading: whole words are shown as changed, not the letters inside them,
+and changes separated only by a space are shown as one.
+*/
 func Segments(a, b string) []Segment {
 	u := toUnits(a)
 	var out []Segment
-	add := func(op, text string) {
-		if text != "" {
-			out = append(out, Segment{op, text})
-		}
-	}
 	at := 0
-	for _, e := range Text(a, b) {
-		add(Same, fromUnits(u[at:e.Pos]))
-		add(Removed, fromUnits(u[e.Pos:e.Pos+e.Del]))
-		add(Added, e.Ins)
+	for _, e := range text(a, b, false) {
+		out = join(out, fromUnits(u[at:e.Pos]), fromUnits(u[e.Pos:e.Pos+e.Del]), e.Ins)
 		at = e.Pos + e.Del
 	}
-	add(Same, fromUnits(u[at:]))
+	if rest := fromUnits(u[at:]); rest != "" {
+		out = append(out, Segment{Same, rest})
+	}
+	return out
+}
+
+// join appends a change and the unchanged text before it. When that text is
+// only spaces and follows another change, it is folded into both.
+func join(out []Segment, same, removed, added string) []Segment {
+	if n := len(out); n > 0 && same != "" && strings.Trim(same, " \t") == "" {
+		prev := out[n-1]
+		out = out[:n-1]
+		if prev.Op == Added && len(out) > 0 && out[len(out)-1].Op == Removed {
+			removed, out = out[len(out)-1].Text+same+removed, out[:len(out)-1]
+			added = prev.Text + same + added
+		} else if prev.Op == Added {
+			removed, added = same+removed, prev.Text+same+added
+		} else if prev.Op == Removed {
+			removed, added = prev.Text+same+removed, same+added
+		} else {
+			out = append(out, prev, Segment{Same, same})
+		}
+	} else if same != "" {
+		out = append(out, Segment{Same, same})
+	}
+	if removed != "" {
+		out = append(out, Segment{Removed, removed})
+	}
+	if added != "" {
+		out = append(out, Segment{Added, added})
+	}
 	return out
 }
 
