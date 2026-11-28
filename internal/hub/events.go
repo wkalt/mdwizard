@@ -1,6 +1,6 @@
 package hub
 
-import "mdwizard/internal/crdt"
+import "github.com/wkalt/mdwizard/internal/crdt"
 
 // Event types sent to subscribers.
 const (

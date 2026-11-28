@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/crdt"
 )
 
 func authors(e *env, name string) []string {

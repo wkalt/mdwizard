@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"mdwizard/internal/crdt"
-	"mdwizard/internal/diff"
-	"mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/diff"
+	"github.com/wkalt/mdwizard/internal/store"
 )
 
 // ThreadView is a thread as the CLI and the browser see it.

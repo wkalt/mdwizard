@@ -18,9 +18,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"mdwizard/internal/crdt"
-	"mdwizard/internal/hub"
-	"mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/hub"
+	"github.com/wkalt/mdwizard/internal/store"
 )
 
 const token = "test-token"

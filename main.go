@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"mdwizard/internal/cli"
+	"github.com/wkalt/mdwizard/internal/cli"
 )
 
 func main() {

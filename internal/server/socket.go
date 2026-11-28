@@ -9,8 +9,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"mdwizard/internal/crdt"
-	"mdwizard/internal/hub"
+	"github.com/wkalt/mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/hub"
 )
 
 // inbound is a message from a browser.

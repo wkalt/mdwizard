@@ -3,8 +3,8 @@ package hub
 import (
 	"log"
 
-	"mdwizard/internal/diff"
-	"mdwizard/internal/wrap"
+	"github.com/wkalt/mdwizard/internal/diff"
+	"github.com/wkalt/mdwizard/internal/wrap"
 )
 
 func (h *Hub) report(err error) {

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"mdwizard/internal/hub"
+	"github.com/wkalt/mdwizard/internal/hub"
 )
 
 func writeJSON(w http.ResponseWriter, v any) {

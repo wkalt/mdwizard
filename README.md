@@ -9,6 +9,10 @@ text. The agent picks the comments up through the CLI, edits the files with
 its own tools, and resolves the threads. You both edit at the same time and
 the changes merge.
 
+## Install
+
+    go install github.com/wkalt/mdwizard@latest
+
 ## Use
 
     mdwizard serve docs/
@@ -24,12 +28,17 @@ seen the tool. Point your agent at it.
 
 State lives in `docs/.mdwizard/`, which ignores itself in git.
 
+The server listens on 127.0.0.1. `--addr 0.0.0.0:<port>` makes it reachable
+from other machines, over plain HTTP: anyone on the network who has the URL
+can read and edit the files, and the token in it is not encrypted in transit.
+Use that only on a network you trust.
+
 ## Build
 
     go build
 
-needs only Go. The frontend bundle is committed in `web/dist`. After changing
-anything under `web/src`:
+needs only Go 1.27 or later. The frontend bundle is committed in `web/dist`.
+After changing anything under `web/src`:
 
     make build
 
@@ -58,3 +67,7 @@ The short version:
 - An edit in the browser rewrites the block that changed and nothing else, so
   the file keeps its author's formatting.
 - Comments, history and the CRDT state are in SQLite.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

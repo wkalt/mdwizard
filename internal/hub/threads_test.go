@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/store"
 )
 
 const threadDoc = "# Plan\n\nThe launch is planned for the\nthird quarter of next year.\n\nBudget is two million.\n"
@@ -285,6 +285,12 @@ func TestThreadFollowsTextThatReplacedIt(t *testing.T) {
 		{"a rewrite that starts a word early", "the\nthird quarter of", "September of", "September"},
 		{"replaced along with its surroundings", "third quarter of next year", "spring", "spring"},
 		{"one word of it replaced", "quarter", "trimester", "third trimester"},
+		{"its first word replaced", "third", "fourth", "fourth quarter"},
+		{"its first word replaced by several", "third", "last full calendar", "last full calendar quarter"},
+		{"its last word replaced by several", "quarter", "three month stretch", "third three month stretch"},
+		{"its first two words rewritten", "third quarter of", "final months of", "final months"},
+		{"words before it changed too, but not next to it", "for the\nthird", "in early Q4, the last", "last quarter"},
+		{"its end deleted, words after it changed", "quarter of next year", "of this very year", "third"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -299,4 +305,19 @@ func TestThreadFollowsTextThatReplacedIt(t *testing.T) {
 			assert.Contains(t, strings.Split(e.read("a.md"), "\n")[v.StartLine-1], strings.Fields(c.want)[0])
 		})
 	}
+}
+
+// TestThreadFollowsARewrittenSentence is a rewrite seen in use: the first
+// words of the commented sentence were replaced and the last ones kept.
+func TestThreadFollowsARewrittenSentence(t *testing.T) {
+	old := "- **Incrementally adoptable.** Step 1 is a table of references to files where they already are. Each later\n  step (metadata, a search index, importing topics for analytics) is small and useful on its own.\n"
+	next := "- **Adopt it one step at a time.** Start with a table that points at your files where they already live.\n  Add metadata, a search index or imported topics for analytics later; each step is small and pays off on\n  its own.\n"
+	e := newEnv(t, map[string]string{"a.md": "# Principles\n\n" + old})
+	b := e.browser("t1", "a.md")
+	id := b.comment("Incrementally adoptable.** Step 1 is a table of references to files where they already are. Each later step (metadata, a search index, importing topics for analytics) is small and useful on its own.", "more natural")
+	e.agent("a.md", "# Principles\n\n"+next)
+	v := e.thread(id)
+	assert.False(t, v.Outdated)
+	assert.True(t, strings.HasPrefix(v.Text, "Adopt it one step at a time."), v.Text)
+	assert.True(t, strings.HasSuffix(v.Text, "pays off on its own."), v.Text)
 }

@@ -18,11 +18,11 @@ import (
 	"syscall"
 	"time"
 
-	"mdwizard/internal/hub"
-	"mdwizard/internal/server"
-	"mdwizard/internal/store"
-	"mdwizard/internal/watch"
-	"mdwizard/web"
+	"github.com/wkalt/mdwizard/internal/hub"
+	"github.com/wkalt/mdwizard/internal/server"
+	"github.com/wkalt/mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/watch"
+	"github.com/wkalt/mdwizard/web"
 )
 
 func runServe(e *env, args []string) error {

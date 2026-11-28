@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"mdwizard/internal/diff"
-	"mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/diff"
+	"github.com/wkalt/mdwizard/internal/store"
 )
 
 func TestFind(t *testing.T) {

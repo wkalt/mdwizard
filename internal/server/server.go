@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"mdwizard/internal/hub"
+	"github.com/wkalt/mdwizard/internal/hub"
 )
 
 // Config is what a Server needs.

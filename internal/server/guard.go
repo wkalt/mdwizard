@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"mdwizard/internal/hub"
+	"github.com/wkalt/mdwizard/internal/hub"
 )
 
 /*

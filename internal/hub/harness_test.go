@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"mdwizard/internal/crdt"
-	"mdwizard/internal/diff"
-	"mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/diff"
+	"github.com/wkalt/mdwizard/internal/store"
 )
 
 // env is a served directory with a hub over it. Files are written only when

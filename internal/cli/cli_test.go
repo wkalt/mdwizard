@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"mdwizard/internal/crdt"
-	"mdwizard/internal/hub"
+	"github.com/wkalt/mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/hub"
 )
 
 // result is what one CLI invocation produced.

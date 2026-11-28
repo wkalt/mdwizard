@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"mdwizard/internal/crdt"
-	"mdwizard/internal/diff"
-	"mdwizard/internal/wrap"
+	"github.com/wkalt/mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/diff"
+	"github.com/wkalt/mdwizard/internal/wrap"
 )
 
 func nowMillis() int64 {

@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"mdwizard/internal/diff"
+	"github.com/wkalt/mdwizard/internal/diff"
 )
 
 /*

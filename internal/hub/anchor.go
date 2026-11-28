@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"mdwizard/internal/crdt"
-	"mdwizard/internal/diff"
-	"mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/diff"
+	"github.com/wkalt/mdwizard/internal/store"
 )
 
 // anchor is a thread with its position decoded.
@@ -75,21 +75,19 @@ const nearby = 2
 /*
 follow moves threads onto text that replaced what they were on. When the
 agent rewrites the words a comment is attached to, the comment is about the
-new words; without this it would lose its place. before is each thread's
-range in the text the edits were made to.
+new words; without this it would lose its place, or keep only the part of
+the rewrite that happened to fall between its old ends. before is each
+thread's range in the text the edits were made to.
 */
 func (h *Hub) follow(d *doc, edits []diff.TextEdit, before map[*anchor][2]int) error {
 	text := d.crdt.Text()
 	moved := false
 	for a, was := range before {
-		// With either end alive the anchor still holds some of its own
-		// text, and tightening onto that is right. With both gone, what
-		// lies between them is only what happened to be typed there.
-		if d.alive(a.start) || d.alive(a.end) {
+		lo, hi, ok := d.followed(a, edits, was)
+		if !ok {
 			continue
 		}
-		lo, hi := trim2(text, replacement(edits, was[0], was[1]))
-		if hi <= lo {
+		if lo, hi = trim(text, lo, hi); hi <= lo {
 			continue
 		}
 		a.start, _ = d.crdt.IDAt(lo)
@@ -107,13 +105,72 @@ func (h *Hub) follow(d *doc, edits []diff.TextEdit, before map[*anchor][2]int) e
 	return nil
 }
 
+/*
+followed works out where an anchor should be after edits deleted one or both
+of its ends. With both gone it takes everything the edits touching it put in.
+With one gone it keeps what survives and stretches that end over the text
+that replaced it.
+*/
+func (d *doc) followed(a *anchor, edits []diff.TextEdit, was [2]int) (int, int, bool) {
+	startAlive, endAlive := d.alive(a.start), d.alive(a.end)
+	if startAlive && endAlive {
+		return 0, 0, false
+	}
+	if !startAlive && !endAlive {
+		r := replacement(edits, was[0]-nearby, was[1]+nearby)
+		return r[0], r[1], r[1] > r[0]
+	}
+	lo, hi := d.span(a)
+	if !startAlive {
+		if r, ok := rewrite(edits, was[0], -1); ok {
+			lo = min(lo, r[0])
+		}
+	}
+	if !endAlive {
+		if r, ok := rewrite(edits, was[1]-1, 1); ok {
+			hi = max(hi, r[1])
+		}
+	}
+	return lo, hi, true
+}
+
+/*
+rewrite finds the edit that removed the unit at old offset at, and the run of
+edits beside it in direction dir that are separated by no more than a space:
+a rewrite of several words is one edit per word. It returns where that run
+sits in the new text.
+*/
+func rewrite(edits []diff.TextEdit, at, dir int) ([2]int, bool) {
+	k := -1
+	for i, e := range edits {
+		if e.Pos <= at && at < e.Pos+e.Del {
+			k = i
+		}
+	}
+	if k < 0 {
+		return [2]int{}, false
+	}
+	first, last := k, k
+	for dir < 0 && first > 0 && edits[first-1].Pos+edits[first-1].Del+nearby >= edits[first].Pos {
+		first--
+	}
+	for dir > 0 && last+1 < len(edits) && edits[last].Pos+edits[last].Del+nearby >= edits[last+1].Pos {
+		last++
+	}
+	shift := 0
+	for _, e := range edits[:first] {
+		shift += diff.Units(e.Ins) - e.Del
+	}
+	start := edits[first].Pos + shift
+	for _, e := range edits[first:last] {
+		shift += diff.Units(e.Ins) - e.Del
+	}
+	return [2]int{start, edits[last].Pos + shift + diff.Units(edits[last].Ins)}, true
+}
+
 func (d *doc) alive(id crdt.ID) bool {
 	_, alive, _ := d.crdt.PosOf(id)
 	return alive
-}
-
-func trim2(text string, r [2]int) (int, int) {
-	return trim(text, r[0], r[1])
 }
 
 // replacement is where, in the new text, the edits touching old range
@@ -123,7 +180,7 @@ func replacement(edits []diff.TextEdit, lo, hi int) [2]int {
 	shift := 0
 	for _, e := range edits {
 		n := diff.Units(e.Ins)
-		if n > 0 && e.Pos < hi+nearby && e.Pos+e.Del > lo-nearby {
+		if n > 0 && e.Pos < hi && e.Pos+e.Del > lo {
 			if out[0] < 0 {
 				out[0] = e.Pos + shift
 			}

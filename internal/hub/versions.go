@@ -3,9 +3,9 @@ package hub
 import (
 	"fmt"
 
-	"mdwizard/internal/diff"
-	"mdwizard/internal/store"
-	"mdwizard/internal/wrap"
+	"github.com/wkalt/mdwizard/internal/diff"
+	"github.com/wkalt/mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/wrap"
 )
 
 /*

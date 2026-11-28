@@ -10,9 +10,9 @@ import (
 	"os"
 	"time"
 
-	"mdwizard/internal/crdt"
-	"mdwizard/internal/store"
-	"mdwizard/internal/wrap"
+	"github.com/wkalt/mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/wrap"
 )
 
 // doc is one loaded document.

@@ -3,8 +3,8 @@ package hub
 import (
 	"strings"
 
-	"mdwizard/internal/crdt"
-	"mdwizard/internal/diff"
+	"github.com/wkalt/mdwizard/internal/crdt"
+	"github.com/wkalt/mdwizard/internal/diff"
 )
 
 // baseState is a logical text that was on disk, which an agent may have read.

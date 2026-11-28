@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"mdwizard/internal/store"
+	"github.com/wkalt/mdwizard/internal/store"
 )
 
 const (
