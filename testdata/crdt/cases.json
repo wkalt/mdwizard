@@ -1,0 +1,186 @@
+[
+  {
+    "name": "single insert",
+    "ops": [{"k": "i", "id": ["a", 1], "s": "hello"}],
+    "text": "hello"
+  },
+  {
+    "name": "typing forward chains parents",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "he"},
+      {"k": "i", "id": ["a", 3], "p": ["a", 2], "s": "llo"}
+    ],
+    "text": "hello"
+  },
+  {
+    "name": "insert in the middle of a run splits it",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "held"},
+      {"k": "i", "id": ["b", 5], "p": ["a", 3], "s": "lo wor"}
+    ],
+    "text": "hello word"
+  },
+  {
+    "name": "concurrent inserts at the start order by descending id",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "A"},
+      {"k": "i", "id": ["b", 1], "s": "B"}
+    ],
+    "text": "BA"
+  },
+  {
+    "name": "concurrent inserts at the start in the other delivery order",
+    "ops": [
+      {"k": "i", "id": ["b", 1], "s": "B"},
+      {"k": "i", "id": ["a", 1], "s": "A"}
+    ],
+    "text": "BA"
+  },
+  {
+    "name": "concurrent runs at one place stay contiguous",
+    "ops": [
+      {"k": "i", "id": ["x", 1], "s": "[]"},
+      {"k": "i", "id": ["a", 3], "p": ["x", 1], "s": "aaa"},
+      {"k": "i", "id": ["b", 3], "p": ["x", 1], "s": "bbb"}
+    ],
+    "text": "[bbbaaa]"
+  },
+  {
+    "name": "higher clock wins the place next to the parent",
+    "ops": [
+      {"k": "i", "id": ["x", 1], "s": "[]"},
+      {"k": "i", "id": ["b", 3], "p": ["x", 1], "s": "old"},
+      {"k": "i", "id": ["a", 9], "p": ["x", 1], "s": "new"}
+    ],
+    "text": "[newold]"
+  },
+  {
+    "name": "an insert skips the whole subtree of a greater sibling",
+    "ops": [
+      {"k": "i", "id": ["x", 1], "s": "[]"},
+      {"k": "i", "id": ["b", 5], "p": ["x", 1], "s": "b"},
+      {"k": "i", "id": ["b", 6], "p": ["b", 5], "s": "c"},
+      {"k": "i", "id": ["c", 9], "p": ["b", 5], "s": "!"},
+      {"k": "i", "id": ["a", 3], "p": ["x", 1], "s": "a"}
+    ],
+    "text": "[b!ca]"
+  },
+  {
+    "name": "delete part of a run",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "hello world"},
+      {"k": "d", "id": ["a", 6], "n": 6}
+    ],
+    "text": "hello"
+  },
+  {
+    "name": "delete is idempotent and overlapping deletes merge",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "abcdef"},
+      {"k": "d", "id": ["a", 2], "n": 3},
+      {"k": "d", "id": ["a", 2], "n": 3},
+      {"k": "d", "id": ["a", 3], "n": 3}
+    ],
+    "text": "af"
+  },
+  {
+    "name": "insert after a deleted unit keeps its place",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "abc"},
+      {"k": "d", "id": ["a", 2], "n": 1},
+      {"k": "i", "id": ["b", 4], "p": ["a", 2], "s": "X"}
+    ],
+    "text": "aXc"
+  },
+  {
+    "name": "child delivered before its parent waits",
+    "ops": [
+      {"k": "i", "id": ["b", 4], "p": ["a", 3], "s": "!"},
+      {"k": "i", "id": ["a", 1], "s": "abc"}
+    ],
+    "text": "abc!"
+  },
+  {
+    "name": "delete delivered before its target waits",
+    "ops": [
+      {"k": "d", "id": ["a", 2], "n": 2},
+      {"k": "i", "id": ["a", 1], "s": "abc"}
+    ],
+    "text": "a"
+  },
+  {
+    "name": "duplicate insert is ignored",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "abc"},
+      {"k": "i", "id": ["a", 1], "s": "abc"}
+    ],
+    "text": "abc"
+  },
+  {
+    "name": "run delivered in pieces, then whole",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "ab"},
+      {"k": "i", "id": ["a", 3], "p": ["a", 2], "s": "cd"},
+      {"k": "i", "id": ["a", 1], "s": "abcd"}
+    ],
+    "text": "abcd"
+  },
+  {
+    "name": "whole run after only its first piece completes it",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "ab"},
+      {"k": "i", "id": ["b", 9], "p": ["a", 2], "s": "X"},
+      {"k": "i", "id": ["a", 1], "s": "abcd"}
+    ],
+    "text": "abXcd"
+  },
+  {
+    "name": "dead run from a state transfer deletes live units",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "abc"},
+      {"k": "i", "id": ["a", 2], "p": ["a", 1], "n": 1, "x": true}
+    ],
+    "text": "ac"
+  },
+  {
+    "name": "dead run into an empty replica leaves a tombstone to attach to",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "n": 3, "x": true},
+      {"k": "i", "id": ["b", 4], "p": ["a", 2], "s": "X"},
+      {"k": "i", "id": ["c", 4], "p": ["a", 3], "s": "Y"}
+    ],
+    "text": "XY"
+  },
+  {
+    "name": "units are utf-16: an astral character takes two clocks",
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "😀b"},
+      {"k": "i", "id": ["b", 4], "p": ["a", 2], "s": "a"}
+    ],
+    "text": "😀ab"
+  },
+  {
+    "name": "local edits generate ops",
+    "client": "a",
+    "local": [["i", 0, "hello"], ["i", 5, " world"], ["d", 3, 4], ["i", 1, "E"]],
+    "ops": [
+      {"k": "i", "id": ["a", 1], "s": "hello"},
+      {"k": "i", "id": ["a", 6], "p": ["a", 5], "s": " world"},
+      {"k": "d", "id": ["a", 4], "n": 2},
+      {"k": "d", "id": ["a", 6], "n": 2},
+      {"k": "i", "id": ["a", 12], "p": ["a", 1], "s": "E"}
+    ],
+    "text": "hEelorld"
+  },
+  {
+    "name": "local insert after seeing a remote run continues its clock",
+    "client": "b",
+    "ops": [{"k": "i", "id": ["a", 1], "s": "abc"}],
+    "local": [["i", 3, "d"], ["i", 0, ">"]],
+    "localOps": [
+      {"k": "i", "id": ["b", 4], "p": ["a", 3], "s": "d"},
+      {"k": "i", "id": ["b", 5], "s": ">"}
+    ],
+    "text": ">abcd"
+  }
+]
