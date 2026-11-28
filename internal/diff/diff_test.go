@@ -116,6 +116,9 @@ func TestText(t *testing.T) {
 		{"replace a word", "one two three\n", "one 2 three\n", []TextEdit{{4, 3, "2"}}},
 		{"insert a line", "a\nc\n", "a\nb\nc\n", []TextEdit{{2, 0, "b\n"}}},
 		{"offsets count utf-16 units", "😀 old\n", "😀 new\n", []TextEdit{{3, 3, "new"}}},
+		{"only the changed letters of a word", "the colour red\n", "the color red\n", []TextEdit{{8, 1, ""}}},
+		{"a letter typed into a word", "hello\n", "hexllo\n", []TextEdit{{2, 0, "x"}}},
+		{"astral runes are compared whole", "a😀b\n", "a😁b\n", []TextEdit{{1, 2, "😁"}}},
 		{"edits on two lines", "aa bb\ncc dd\n", "aa xx\ncc yy\n", []TextEdit{{3, 2, "xx"}, {9, 2, "yy"}}},
 	}
 	for _, c := range cases {

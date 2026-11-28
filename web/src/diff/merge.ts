@@ -14,17 +14,26 @@ interface Cluster {
   j: number;
 }
 
-function nextCluster(eo: TextEdit[], et: TextEdit[], i: number, j: number): Cluster {
+/*
+Edits that only touch (one ends where the other begins) are a conflict when
+both sides' text is to be kept, because there is no telling which comes
+first. When theirs simply wins a conflict it is better not to call it one:
+they are applied one after the other, and both take effect.
+*/
+function nextCluster(eo: TextEdit[], et: TextEdit[], i: number, j: number, touching: boolean): Cluster {
   const first = j >= et.length || (i < eo.length && eo[i].pos <= et[j].pos) ? eo[i] : et[j];
   const c: Cluster = { start: first.pos, end: first.pos + first.del, i, j };
+  if (first === eo[i]) c.i++;
+  else c.j++;
+  const joins = (e: TextEdit) => (touching ? e.pos <= c.end : e.pos < c.end);
   for (let grown = true; grown; ) {
     grown = false;
-    while (c.i < eo.length && eo[c.i].pos <= c.end) {
+    while (c.i < eo.length && joins(eo[c.i])) {
       c.end = Math.max(c.end, eo[c.i].pos + eo[c.i].del);
       c.i++;
       grown = true;
     }
-    while (c.j < et.length && et[c.j].pos <= c.end) {
+    while (c.j < et.length && joins(et[c.j])) {
       c.end = Math.max(c.end, et[c.j].pos + et[c.j].del);
       c.j++;
       grown = true;
@@ -65,7 +74,7 @@ export function merge3(base: string, ours: string, theirs: string, conflict: Con
   let i = 0;
   let j = 0;
   while (i < eo.length || j < et.length) {
-    const c = nextCluster(eo, et, i, j);
+    const c = nextCluster(eo, et, i, j, conflict === "both");
     out += base.slice(at, c.start) + resolve(base, c, eo.slice(i, c.i), et.slice(j, c.j), conflict);
     at = c.end;
     i = c.i;

@@ -65,22 +65,36 @@ export function alignLines(source: string, value: string, pm: number, src: numbe
   }
 }
 
-/** The source offset for an editor position inside a block. */
+/**
+ * The source offset for an editor position inside a block. A position on
+ * the boundary between two spans belongs to the one after it when it starts
+ * a range (bias 1) and the one before it when it ends one (bias -1); that
+ * keeps markup between the two out of the range.
+ */
 export function toSrc(spans: Span[], pm: number, bias: -1 | 1, srcEnd: number): number {
   let before = 0;
   let after = srcEnd;
   let foundAfter = false;
+  let edge: number | undefined;
   for (const s of spans) {
-    if (pm >= s.pm && pm <= s.pm + s.pmLen) {
-      if (s.pmLen === s.srcLen) return s.src + (pm - s.pm);
-      return pm === s.pm ? s.src : s.src + s.srcLen;
+    const end = s.pm + s.pmLen;
+    const exact = s.pmLen === s.srcLen;
+    if (pm > s.pm && pm < end) return exact ? s.src + (pm - s.pm) : s.src + s.srcLen;
+    if (pm === s.pm && s.pmLen > 0) {
+      if (bias > 0) return s.src;
+      edge ??= s.src;
     }
-    if (s.pm + s.pmLen < pm) before = s.src + s.srcLen;
-    else if (!foundAfter) {
+    if (pm === end && s.pmLen > 0) {
+      if (bias < 0) return s.src + s.srcLen;
+      edge ??= s.src + s.srcLen;
+    }
+    if (end < pm) before = s.src + s.srcLen;
+    else if (s.pm > pm && !foundAfter) {
       after = s.src;
       foundAfter = true;
     }
   }
+  if (edge !== undefined) return edge;
   return bias < 0 ? before : after;
 }
 

@@ -44,11 +44,35 @@ func words(a, b string, base int) []TextEdit {
 		for ; ai < e.A1; ai++ {
 			del += Units(ta[ai])
 		}
-		ins := strings.Join(tb[e.B0:e.B1], "")
-		out = append(out, TextEdit{Pos: pos, Del: del, Ins: ins})
+		removed := strings.Join(ta[e.A0:e.A1], "")
+		out = append(out, narrow(TextEdit{Pos: pos, Del: del, Ins: strings.Join(tb[e.B0:e.B1], "")}, removed))
 		pos += del
 	}
 	return out
+}
+
+/*
+narrow trims from an edit whatever its removed and inserted text share at
+either end, so that "colour" to "color" deletes one letter and does not
+retype the word. Units that are not touched keep their identity in the CRDT,
+which is what lets a comment anchored on them stay put.
+*/
+func narrow(e TextEdit, removed string) TextEdit {
+	a, b := []rune(removed), []rune(e.Ins)
+	lead := 0
+	for lead < len(a) && lead < len(b) && a[lead] == b[lead] {
+		lead++
+	}
+	trail := 0
+	for trail < len(a)-lead && trail < len(b)-lead && a[len(a)-1-trail] == b[len(b)-1-trail] {
+		trail++
+	}
+	skip := Units(string(a[:lead]))
+	return TextEdit{
+		Pos: e.Pos + skip,
+		Del: e.Del - skip - Units(string(a[len(a)-trail:])),
+		Ins: string(b[lead : len(b)-trail]),
+	}
 }
 
 // Distance is the number of lines that differ between a and b.
