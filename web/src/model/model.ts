@@ -1,39 +1,16 @@
 import type { Node as PMNode } from "prosemirror-model";
 import { merge3 } from "../diff/merge";
 import { diffText, type TextEdit } from "../diff/text";
-import { isDefinition, parseBlocks, type Parsed } from "../markdown/parse";
+import { parseBlocks, type Parsed } from "../markdown/parse";
 import { schema } from "../markdown/schema";
 import { serialize } from "../markdown/serialize";
 import { toPM as spansToPM, toSrc, type Span } from "../markdown/spans";
 import { toPM } from "../markdown/topm";
+import { BLANK_LINE, convert, emptyBlock, sameList, textOf, type Block } from "./block";
+import { matchEnds } from "./match";
+import { refine } from "./refine";
 
-/**
- * One top-level block of the document: the editor node, and the exact source
- * text it stands for. A block whose src is empty is an empty paragraph, which
- * exists in the editor only.
- */
-export interface Block {
-  node: PMNode;
-  src: string;
-  /** Source between this block and the next. */
-  gap: string;
-  spans: Span[] | null;
-  /** True for a block made by an edit that has no earlier form to keep. */
-  fresh?: boolean;
-  definition?: boolean;
-}
-
-const BLANK_LINE = /\n[ \t]*\n/;
-
-function textOf(blocks: Block[]): string {
-  let out = "";
-  for (const b of blocks) out += b.src + b.gap;
-  return out;
-}
-
-function emptyBlock(): Block {
-  return { node: schema.nodes.paragraph.create(), src: "", gap: "", spans: [] };
-}
+export type { Block } from "./block";
 
 /**
  * Keeps the editor document and the markdown source in step.
@@ -344,75 +321,4 @@ export class DocModel {
     }
     return out;
   }
-}
-
-function convert(p: Parsed): Block {
-  const made = toPM(p.node, p.src, p.start);
-  return { node: made.node, src: p.src, gap: p.gap, spans: made.spans, definition: isDefinition(p.node) };
-}
-
-function sameList(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((x, i) => x === b[i]);
-}
-
-interface Matched {
-  old: number;
-  parsed: number;
-  /** The gap each reproduced block has in the new text. */
-  gaps: [Block, string][];
-}
-
-/**
- * Counts how many old blocks, from one end, the parse reproduced. A block is
- * reproduced when the parse found a block with the same source in its place;
- * the gap after it may have changed. Empty paragraphs have no source and are
- * not in the parse; they are passed over and kept where they are.
- */
-function matchEnds(old: Block[], parsed: Parsed[], dir: 1 | -1): Matched {
-  let o = 0;
-  let q = 0;
-  const gaps: [Block, string][] = [];
-  const at = <T>(list: T[], i: number) => (dir === 1 ? list[i] : list[list.length - 1 - i]);
-  while (o < old.length) {
-    const b = at(old, o);
-    if (b.src === "") {
-      o++;
-      continue;
-    }
-    const p = q < parsed.length ? at(parsed, q) : undefined;
-    if (!p || p.src !== b.src) break;
-    gaps.push([b, p.gap]);
-    o++;
-    q++;
-  }
-  // Empty paragraphs with nothing matched beyond them stay with the
-  // unmatched middle, so they are not kept on the strength of nothing.
-  while (o > 0 && at(old, o - 1).src === "" && q === 0) o--;
-  return { old: o, parsed: q, gaps };
-}
-
-/**
- * Narrows a word-level edit to the units that really differ, so typing a
- * letter into a word inserts one unit and does not replace the word. The
- * rest of the word keeps its identity in the CRDT, which is what lets a
- * comment anchored on it stay put. A surrogate pair is never split.
- */
-function refine(old: string, e: TextEdit, shift: number): TextEdit {
-  const removed = old.slice(e.pos, e.pos + e.del);
-  let a = 0;
-  const max = Math.min(removed.length, e.ins.length);
-  while (a < max && removed.charCodeAt(a) === e.ins.charCodeAt(a)) a++;
-  if (a > 0 && isHigh(removed.charCodeAt(a - 1))) a--;
-  let z = 0;
-  while (z < max - a && removed.charCodeAt(removed.length - 1 - z) === e.ins.charCodeAt(e.ins.length - 1 - z)) z++;
-  if (z > 0 && isLow(removed.charCodeAt(removed.length - z))) z--;
-  return { pos: shift + e.pos + a, del: e.del - a - z, ins: e.ins.slice(a, e.ins.length - z) };
-}
-
-function isHigh(c: number): boolean {
-  return c >= 0xd800 && c <= 0xdbff;
-}
-
-function isLow(c: number): boolean {
-  return c >= 0xdc00 && c <= 0xdfff;
 }
