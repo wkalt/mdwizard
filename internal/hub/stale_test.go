@@ -114,3 +114,38 @@ func TestEditOfCurrentTextIsNotMistakenForStale(t *testing.T) {
 	b.pump()
 	assert.NotContains(t, e.text("a.md"), "Last paragraph")
 }
+
+/*
+TestRewriteAfterUserAddedWords is the hard case for the heuristic. The user
+added words; the agent then replaced the paragraph. The agent's text is
+nearer to the older state only because that state is shorter. It is still a
+rewrite, and must not be merged with what it replaced.
+*/
+func TestRewriteAfterUserAddedWords(t *testing.T) {
+	original := "# Title\n\nThe first version of this text, wrapped narrowly.\n"
+	e := newEnv(t, map[string]string{"a.md": original})
+	b := e.browser("t1", "a.md")
+	b.replace("first", "first and best")
+	e.flush()
+	rewrite := "# Title\n\nThe agent replaced everything.\n"
+	e.agent("a.md", rewrite)
+	b.pump()
+	assert.Equal(t, rewrite, e.text("a.md"))
+	assert.Equal(t, rewrite, e.read("a.md"))
+	assert.Equal(t, []string{AuthorAgent, AuthorUser, AuthorAgent}, authors(e, "a.md"))
+}
+
+func TestStaleRewriteOfOneParagraphKeepsUserWords(t *testing.T) {
+	e := newEnv(t, map[string]string{"a.md": staleDoc})
+	b := e.browser("t1", "a.md")
+	read := e.read("a.md")
+	b.replace("Second paragraph", "Second and longer paragraph")
+	e.flush()
+	e.agent("a.md", strings.Replace(read, "Second paragraph of the notes.", "Middle section, reworded.", 1))
+	b.pump()
+	text := e.text("a.md")
+	assert.Contains(t, text, "reworded")
+	assert.Contains(t, text, "and longer", "the user's words are still there")
+	assert.NotContains(t, text, "Second paragraph of the notes", "what the agent deleted is gone")
+	assert.Equal(t, text, e.read("a.md"))
+}

@@ -17,6 +17,9 @@ export class HistoryPanel {
   private selected: number | null = null;
   private base: number | null = null;
   private path = "";
+  // Counts renders of the view, so one that was overtaken while it waited
+  // for its diff does not add a second diff to the page.
+  private renders = 0;
 
   constructor(
     private onClose: () => void,
@@ -78,6 +81,7 @@ export class HistoryPanel {
   }
 
   private async renderView(): Promise<void> {
+    const run = ++this.renders;
     clear(this.view);
     const v = this.versions.find((x) => x.id === this.selected);
     if (!v) return;
@@ -99,7 +103,8 @@ export class HistoryPanel {
       return;
     }
     const [from, to] = base < v.id ? [base, v.id] : [v.id, base];
-    this.view.append(renderDiff(await api.diff(from, to)));
+    const segments = await api.diff(from, to);
+    if (run === this.renders) this.view.append(renderDiff(segments));
   }
 
   /** The control that picks which other version to compare with. */

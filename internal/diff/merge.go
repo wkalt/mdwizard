@@ -5,10 +5,12 @@ import "strings"
 /*
 Merge3 applies to ours the changes that theirs made relative to base.
 
-Changes that do not touch each other are both applied. Where they collide,
-our side of the region is kept and the text theirs inserted there is placed
-after it: neither side's writing is dropped, and the duplication is left
-visible for someone to clean up.
+It merges the way the CRDT merges two concurrent edits: text that either side
+deleted is gone, and text that either side inserted is kept, ours first where
+both inserted at the same place. So nobody's writing is dropped. Where both
+sides rewrote the same words, both rewrites are in the result, and the
+duplication is left visible for someone to clean up. An identical edit made by
+both sides is applied once.
 */
 func Merge3(base, ours, theirs string) string {
 	eo, et := Text(base, ours), Text(base, theirs)
@@ -16,79 +18,31 @@ func Merge3(base, ours, theirs string) string {
 	var sb strings.Builder
 	at, i, j := 0, 0, 0
 	for i < len(eo) || j < len(et) {
-		c := nextCluster(eo, et, i, j)
-		sb.WriteString(fromUnits(u[at:c.start]))
-		sb.WriteString(c.resolve(u, eo[i:c.i], et[j:c.j]))
-		at, i, j = c.end, c.i, c.j
+		e := next(eo, et, &i, &j)
+		if e.Pos > at {
+			sb.WriteString(fromUnits(u[at:e.Pos]))
+		}
+		sb.WriteString(e.Ins)
+		at = max(at, e.Pos+e.Del)
 	}
 	sb.WriteString(fromUnits(u[at:]))
 	return sb.String()
 }
 
-// cluster is a maximal group of edits from both sides that touch each other.
-type cluster struct {
-	start, end int
-	i, j       int
-}
-
-func nextCluster(eo, et []TextEdit, i, j int) cluster {
-	c := cluster{i: i, j: j}
-	first := pickFirst(eo, et, i, j)
-	c.start, c.end = first.Pos, first.Pos+first.Del
-	for grown := true; grown; {
-		grown = false
-		for c.i < len(eo) && eo[c.i].Pos <= c.end {
-			c.end = max(c.end, eo[c.i].Pos+eo[c.i].Del)
-			c.i++
-			grown = true
-		}
-		for c.j < len(et) && et[c.j].Pos <= c.end {
-			c.end = max(c.end, et[c.j].Pos+et[c.j].Del)
-			c.j++
-			grown = true
-		}
+// next takes the edit that comes first in base from either list, and both
+// when they are the same edit.
+func next(eo, et []TextEdit, i, j *int) TextEdit {
+	switch {
+	case *j >= len(et):
+		*i++
+		return eo[*i-1]
+	case *i >= len(eo) || et[*j].Pos < eo[*i].Pos:
+		*j++
+		return et[*j-1]
 	}
-	return c
-}
-
-func pickFirst(eo, et []TextEdit, i, j int) TextEdit {
-	if j >= len(et) {
-		return eo[i]
+	if eo[*i] == et[*j] {
+		*j++
 	}
-	if i >= len(eo) || et[j].Pos < eo[i].Pos {
-		return et[j]
-	}
-	return eo[i]
-}
-
-func (c cluster) resolve(u []uint16, eo, et []TextEdit) string {
-	if len(et) == 0 {
-		return c.side(u, eo)
-	}
-	if len(eo) == 0 {
-		return c.side(u, et)
-	}
-	mine, yours := c.side(u, eo), c.side(u, et)
-	if mine == yours {
-		return mine
-	}
-	var sb strings.Builder
-	sb.WriteString(mine)
-	for _, e := range et {
-		sb.WriteString(e.Ins)
-	}
-	return sb.String()
-}
-
-// side is the cluster's region of base with one side's edits applied.
-func (c cluster) side(u []uint16, edits []TextEdit) string {
-	var sb strings.Builder
-	at := c.start
-	for _, e := range edits {
-		sb.WriteString(fromUnits(u[at:e.Pos]))
-		sb.WriteString(e.Ins)
-		at = e.Pos + e.Del
-	}
-	sb.WriteString(fromUnits(u[at:c.end]))
-	return sb.String()
+	*i++
+	return eo[*i-1]
 }

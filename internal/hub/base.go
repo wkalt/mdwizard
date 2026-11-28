@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"strings"
+
 	"mdwizard/internal/crdt"
 	"mdwizard/internal/diff"
 )
@@ -43,8 +45,12 @@ A file write says nothing about what its author had read. If the agent read
 the file, thought, and wrote the whole thing back, diffing against the current
 text would undo whatever the user typed in between. So the incoming text is
 compared with each recent disk state, and the one it is closest to is taken
-as its base. Ties go to the current text: a write that is no closer to
-anything older is a deliberate edit of what is there now.
+as its base. Ties go to the current text.
+
+An older state is only taken when the incoming text is mostly that state. A
+write that rewrites most of the document is a rewrite, whatever it was based
+on, and is applied as written: there is no telling a stale rewrite from one
+that deliberately replaced what the user had typed.
 
 Distance ignores order. It only has to rank candidates, and it has to be
 cheap enough to run against all of them on every file change.
@@ -52,23 +58,44 @@ cheap enough to run against all of them on every file change.
 func (d *doc) pickBase(head, target string) string {
 	best, bestDist := head, distance(head, target)
 	cutoff := nowMillis() - maxBaseAge
+	size := words(target)
 	for i := len(d.recent) - 1; i >= 0 && bestDist > 0; i-- {
 		s := d.recent[i]
 		if s.at != 0 && s.at < cutoff {
 			break
 		}
-		if dist := distance(s.text, target); dist < bestDist {
+		dist := distance(s.text, target)
+		if dist < bestDist && dist*rewriteShare <= size+words(s.text) {
 			best, bestDist = s.text, dist
 		}
 	}
 	return best
 }
 
+// rewriteShare is the fraction of the words of two texts that may differ
+// before one stops counting as an edit of the other: one in this many.
+const rewriteShare = 3
+
+func words(s string) int {
+	n := 0
+	for _, t := range diff.Tokens(s) {
+		if !blank(t) {
+			n++
+		}
+	}
+	return n
+}
+
+func blank(token string) bool {
+	return strings.TrimSpace(token) == ""
+}
+
 /*
-distance counts the tokens that are in one text and not the other. Lines the
+distance counts the words that are in one text and not the other. Lines the
 two share are set aside first, and only the rest is tokenised: a paragraph is
 one line of logical text, so two edits to one paragraph can only be told
-apart below the level of the line.
+apart below the level of the line. Whitespace is not counted; every text has
+plenty, and it would make any two look alike.
 */
 func distance(a, b string) int {
 	lines := map[string]int{}
@@ -81,7 +108,9 @@ func distance(a, b string) int {
 	tokens := map[string]int{}
 	for l, c := range lines {
 		for _, t := range diff.Tokens(l) {
-			tokens[t] += c
+			if !blank(t) {
+				tokens[t] += c
+			}
 		}
 	}
 	n := 0

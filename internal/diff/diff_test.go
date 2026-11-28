@@ -158,7 +158,9 @@ func TestMerge3(t *testing.T) {
 		{"different lines", "a\nb\nc\n", "a\nb\nc2\n", "a1\nb\nc\n", "a1\nb\nc2\n"},
 		{"same change on both sides", "a b\n", "a c\n", "a c\n", "a c\n"},
 		{"same word rewritten keeps both", "a b c\n", "a ours c\n", "a theirs c\n", "a ourstheirs c\n"},
-		{"theirs deletes what ours rewrote keeps ours", "a b c\n", "a ours c\n", "a c\n", "a ours c\n"},
+		{"theirs deletes around what ours rewrote", "a b c\n", "a ours c\n", "a c\n", "a oursc\n"},
+		{"ours inserts inside what theirs deleted", "one two three four\n", "one two NEW three four\n", "one four\n", "one NEW four\n"},
+		{"theirs rewrites a sentence ours added a word to", "The first version of it.\n", "The first and best version of it.\n", "The agent replaced it.\n", "The agentand best  replaced it.\n"},
 		{"inserts at the same place keep both", "a\n", "a\nours\n", "a\ntheirs\n", "a\nours\ntheirs\n"},
 		{"theirs is a stale whole-file rewrite", "t\n\nx y z\n\nend\n", "t\n\nx y z\n\nend more\n", "t\n\nx Q z\n\nend\n", "t\n\nx Q z\n\nend more\n"},
 	}
