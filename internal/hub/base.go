@@ -47,6 +47,10 @@ text would undo whatever the user typed in between. So the incoming text is
 compared with each recent disk state, and the one it is closest to is taken
 as its base. Ties go to the current text.
 
+Only states since the agent's own last write are candidates; see ingest. That
+matters when the agent takes back something it wrote: the result equals an
+older state, and would otherwise look like a write based on it.
+
 An older state is only taken when the incoming text is mostly that state. A
 write that rewrites most of the document is a rewrite, whatever it was based
 on, and is applied as written: there is no telling a stale rewrite from one

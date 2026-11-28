@@ -16,4 +16,10 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   outputDir: "test-results",
+  // The performance tests measure latency, so they run after everything
+  // else has finished and one at a time.
+  projects: [
+    { name: "main", testIgnore: /perf\.spec\.ts/ },
+    { name: "perf", testMatch: /perf\.spec\.ts/, dependencies: ["main"], fullyParallel: false },
+  ],
 });

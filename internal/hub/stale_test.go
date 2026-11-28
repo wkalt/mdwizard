@@ -149,3 +149,39 @@ func TestStaleRewriteOfOneParagraphKeepsUserWords(t *testing.T) {
 	assert.NotContains(t, text, "Second paragraph of the notes", "what the agent deleted is gone")
 	assert.Equal(t, text, e.read("a.md"))
 }
+
+/*
+TestAgentUndoingItsOwnWriteIsNotStale: the agent adds a paragraph and later
+removes it again. The file is then what it was before, which must not be
+read as a write based on that earlier state.
+*/
+func TestAgentUndoingItsOwnWriteIsNotStale(t *testing.T) {
+	e := newEnv(t, map[string]string{"a.md": staleDoc})
+	b := e.browser("t1", "a.md")
+	e.agent("a.md", "Added by the agent.\n\n"+staleDoc)
+	b.pump()
+	b.replace("Third", "Thirdd")
+	e.flush()
+	b.replace("Thirdd", "Third")
+	e.flush()
+	e.agent("a.md", staleDoc)
+	b.pump()
+	assert.Equal(t, staleDoc, e.text("a.md"))
+	assert.Equal(t, staleDoc, e.read("a.md"))
+}
+
+func TestStaleWriteAfterAnEarlierAgentWriteStillMerges(t *testing.T) {
+	e := newEnv(t, map[string]string{"a.md": staleDoc})
+	b := e.browser("t1", "a.md")
+	e.agent("a.md", strings.Replace(staleDoc, "First", "Opening", 1))
+	b.pump()
+	read := e.read("a.md")
+	b.replace("Third", "Final")
+	e.flush()
+	e.agent("a.md", strings.Replace(read, "Second", "Middle", 1))
+	b.pump()
+	for _, want := range []string{"Opening paragraph", "Middle paragraph", "Final paragraph"} {
+		assert.Contains(t, e.text("a.md"), want)
+	}
+	assert.Equal(t, e.text("a.md"), e.read("a.md"))
+}

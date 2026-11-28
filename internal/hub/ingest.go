@@ -43,6 +43,9 @@ func (h *Hub) ingest(d *doc, disk string) error {
 	if base := d.pickBase(head, target); base != head {
 		merged = diff.Merge3(base, head, target)
 	}
+	// The agent knows what it wrote. Nothing from before this write can be
+	// the base of its next one, so the candidates start again from here.
+	d.recent = nil
 	ops := applyEdits(d.crdt, diff.Text(head, merged))
 	d.proj, d.disk = next, disk
 	if err := h.commit(d, Batch{Ops: ops, Author: AuthorAgent}); err != nil {
