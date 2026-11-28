@@ -46,34 +46,46 @@ compared with each recent disk state, and the one it is closest to is taken
 as its base. Ties go to the current text: a write that is no closer to
 anything older is a deliberate edit of what is there now.
 
-Distance ignores line order. It only has to rank candidates, and it has to be
+Distance ignores order. It only has to rank candidates, and it has to be
 cheap enough to run against all of them on every file change.
 */
 func (d *doc) pickBase(head, target string) string {
-	best, bestDist := head, lineDistance(head, target)
+	best, bestDist := head, distance(head, target)
 	cutoff := nowMillis() - maxBaseAge
 	for i := len(d.recent) - 1; i >= 0 && bestDist > 0; i-- {
 		s := d.recent[i]
 		if s.at != 0 && s.at < cutoff {
 			break
 		}
-		if dist := lineDistance(s.text, target); dist < bestDist {
+		if dist := distance(s.text, target); dist < bestDist {
 			best, bestDist = s.text, dist
 		}
 	}
 	return best
 }
 
-func lineDistance(a, b string) int {
-	counts := map[string]int{}
+/*
+distance counts the tokens that are in one text and not the other. Lines the
+two share are set aside first, and only the rest is tokenised: a paragraph is
+one line of logical text, so two edits to one paragraph can only be told
+apart below the level of the line.
+*/
+func distance(a, b string) int {
+	lines := map[string]int{}
 	for _, l := range diff.Lines(a) {
-		counts[l]++
+		lines[l]++
 	}
 	for _, l := range diff.Lines(b) {
-		counts[l]--
+		lines[l]--
+	}
+	tokens := map[string]int{}
+	for l, c := range lines {
+		for _, t := range diff.Tokens(l) {
+			tokens[t] += c
+		}
 	}
 	n := 0
-	for _, c := range counts {
+	for _, c := range tokens {
 		n += max(c, -c)
 	}
 	return n

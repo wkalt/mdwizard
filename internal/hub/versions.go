@@ -32,8 +32,9 @@ func (h *Hub) ensureVersion(d *doc) error {
 }
 
 /*
-saveVersion records content in history. Consecutive saves by one author with
-no long pause extend a single version, so a burst of typing is one entry. A
+saveVersion records content in history. Consecutive saves by the user with no
+long pause extend a single version, so a burst of typing is one entry. The
+agent's writes are separate events and each gets a version of its own. A
 pinned version is one something refers to, and is never extended.
 */
 func (h *Hub) saveVersion(d *doc, author, content string, pin bool) error {
@@ -45,7 +46,7 @@ func (h *Hub) saveVersion(d *doc, author, content string, pin bool) error {
 	id := latest.ID
 	switch {
 	case ok && latest.Hash == hash:
-	case ok && !latest.Pinned && latest.Author == author && now-latest.EndedAt < h.cfg.IdleGap.Milliseconds():
+	case ok && h.extends(latest, author, now):
 		err = db.ExtendVersion(id, content, hash, now)
 	default:
 		id, err = db.InsertVersion(store.Version{
@@ -56,6 +57,13 @@ func (h *Hub) saveVersion(d *doc, author, content string, pin bool) error {
 		return err
 	}
 	return db.PinVersion(id)
+}
+
+func (h *Hub) extends(latest store.Version, author string, now int64) bool {
+	if latest.Pinned || author != AuthorUser || latest.Author != author {
+		return false
+	}
+	return now-latest.EndedAt < h.cfg.IdleGap.Milliseconds()
 }
 
 // pinCurrent syncs the document and returns its current version, pinned.

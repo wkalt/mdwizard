@@ -88,9 +88,11 @@ func (h *Hub) reanchorOne(d *doc, a *anchor) (bool, error) {
 	if aliveS && aliveE && !a.thread.Outdated {
 		return false, nil
 	}
+	text := d.crdt.Text()
 	lo, hi := d.span(a)
+	lo, hi = trim(text, lo, hi)
 	if hi <= lo {
-		lo, hi = find(d.crdt.Text(), a.thread, lo)
+		lo, hi = find(text, a.thread, lo)
 	}
 	if hi <= lo {
 		if a.thread.Outdated {
@@ -103,6 +105,14 @@ func (h *Hub) reanchorOne(d *doc, a *anchor) (bool, error) {
 	a.end, _ = d.crdt.IDAt(hi - 1)
 	a.thread.StartPos, a.thread.EndPos, a.thread.Outdated = encodeID(a.start), encodeID(a.end), false
 	return true, h.cfg.DB.SetAnchor(a.thread.ID, a.thread.StartPos, a.thread.EndPos, false)
+}
+
+// trim narrows a range of units so it neither starts nor ends in whitespace.
+func trim(text string, lo, hi int) (int, int) {
+	inner := diff.Slice(text, lo, hi)
+	lo += diff.Units(inner) - diff.Units(strings.TrimLeft(inner, " \t\n"))
+	hi -= diff.Units(inner) - diff.Units(strings.TrimRight(inner, " \t\n"))
+	return lo, max(lo, hi)
 }
 
 /*
