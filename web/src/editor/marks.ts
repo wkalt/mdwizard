@@ -15,7 +15,7 @@ interface State {
 
 interface Meta {
   threads?: Highlight[];
-  flash?: { from: number; to: number } | null;
+  flash?: [number, number][] | null;
 }
 
 export const marksKey = new PluginKey<State>("mdwizard-marks");
@@ -49,8 +49,9 @@ export function marksPlugin(): Plugin<State> {
         let flash = old.flash.map(tr.mapping, tr.doc);
         if (meta?.threads) threads = threadSet(tr.doc, meta.threads);
         if (meta?.flash === null) flash = DecorationSet.empty;
-        else if (meta?.flash && meta.flash.to > meta.flash.from) {
-          flash = flash.add(tr.doc, [Decoration.inline(meta.flash.from, meta.flash.to, { class: "remote-change" })]);
+        else if (meta?.flash) {
+          const fresh = meta.flash.map(([from, to]) => Decoration.inline(from, to, { class: "remote-change" }));
+          flash = flash.add(tr.doc, fresh);
         }
         return { threads, flash };
       },

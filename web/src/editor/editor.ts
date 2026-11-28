@@ -89,13 +89,13 @@ export class Editor {
   /** Brings the editor to a document the model has worked out. */
   private sync(next: PMNode, flash: boolean): void {
     const tr = this.view.state.tr;
-    const range = replaceDoc(tr, next);
-    if (!range) {
+    const changed = replaceDoc(tr, next);
+    if (!tr.docChanged) {
       this.model.adopt(this.view.state.doc);
       return;
     }
     tr.setMeta(SYNC, true).setMeta("addToHistory", false);
-    if (flash) tr.setMeta(marksKey, { flash: range });
+    if (flash) tr.setMeta(marksKey, { flash: changed });
     this.view.dispatch(tr);
     this.model.adopt(this.view.state.doc);
     if (flash) this.fade();

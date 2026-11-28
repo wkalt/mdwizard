@@ -291,6 +291,23 @@ func TestStaleServerFile(t *testing.T) {
 	assert.Equal(t, ExitOK, mdw("threads", "--dir", dir).code)
 }
 
+func TestRestartKeepsTokenAndPort(t *testing.T) {
+	dir := docs(t, map[string]string{"a.md": "x\n"})
+	first := startServer(t, dir, "127.0.0.1:0")
+	was := first.file
+	first.stop()
+
+	second := startServer(t, dir, "127.0.0.1:0")
+	assert.Equal(t, was.URL, second.file.URL, "an open tab can find the server again")
+	assert.Equal(t, was.Token, second.file.Token, "and its cookie is still good")
+	info, err := os.Stat(filepath.Join(dir, ".mdwizard", "session.json"))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	other := startServer(t, docs(t, nil), "127.0.0.1:0")
+	assert.NotEqual(t, was.Token, other.file.Token, "each directory has its own token")
+}
+
 /*
 TestServerFileForAnotherRootIsNotTrusted covers a port that was reused: the
 address answers, but it is not the server this directory's file describes.

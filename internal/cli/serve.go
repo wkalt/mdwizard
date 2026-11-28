@@ -116,18 +116,74 @@ func serve(ctx context.Context, e *env, dir, addr string, wrap *int) error {
 		return err
 	}
 	go w.Run(ctx)
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return fmt.Errorf("failed to listen on %s: %w", addr, err)
-	}
-	return run(ctx, e, h, ln, root, state)
-}
-
-func run(ctx context.Context, e *env, h *hub.Hub, ln net.Listener, root, state string) error {
-	token, err := newToken()
+	sess, err := loadSession(state)
 	if err != nil {
 		return err
 	}
+	ln, err := listen(addr, sess.Port)
+	if err != nil {
+		return err
+	}
+	sess.Port = ln.Addr().(*net.TCPAddr).Port
+	if err := sess.save(state); err != nil {
+		return err
+	}
+	return run(ctx, e, h, ln, root, state, sess.Token)
+}
+
+/*
+session is what a served directory keeps from one run of the server to the
+next: the token and the port. With both unchanged, a browser tab left open
+across a restart reconnects by itself and carries on, with whatever was typed
+in the meantime.
+*/
+type session struct {
+	Token string `json:"token"`
+	Port  int    `json:"port"`
+}
+
+func loadSession(state string) (session, error) {
+	var s session
+	raw, err := os.ReadFile(filepath.Join(state, "session.json"))
+	if err == nil && json.Unmarshal(raw, &s) == nil && s.Token != "" {
+		return s, nil
+	}
+	token, err := newToken()
+	return session{Token: token}, err
+}
+
+func (s session) save(state string) error {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return fmt.Errorf("failed to encode session: %w", err)
+	}
+	path := filepath.Join(state, "session.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		return fmt.Errorf("failed to write %s: %w", path, err)
+	}
+	return os.Chmod(path, 0o600)
+}
+
+// listen binds addr. When addr leaves the port open, the port used last
+// time is tried first.
+func listen(addr string, last int) (net.Listener, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read address %s: %w", addr, err)
+	}
+	if port == "0" && last > 0 {
+		if ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(last))); err == nil {
+			return ln, nil
+		}
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("failed to listen on %s: %w", addr, err)
+	}
+	return ln, nil
+}
+
+func run(ctx context.Context, e *env, h *hub.Hub, ln net.Listener, root, state, token string) error {
 	tcp := ln.Addr().(*net.TCPAddr)
 	sf := serverFile{URL: "http://" + localHost(tcp), Token: token, PID: os.Getpid(), Root: root}
 	path := filepath.Join(state, "server.json")
