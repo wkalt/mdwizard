@@ -75,6 +75,11 @@ func narrow(e TextEdit, removed string) TextEdit {
 	for trail < len(a)-lead && trail < len(b)-lead && a[len(a)-1-trail] == b[len(b)-1-trail] {
 		trail++
 	}
+	// A couple of shared letters is chance: "quarter" and "September" both
+	// end in "er". Only narrow when most of the shorter word is shared.
+	if (lead+trail)*2 < min(len(a), len(b)) {
+		return e
+	}
 	skip := Units(string(a[:lead]))
 	return TextEdit{
 		Pos: e.Pos + skip,

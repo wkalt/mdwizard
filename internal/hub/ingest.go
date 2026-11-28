@@ -48,7 +48,12 @@ func (h *Hub) ingest(d *doc, disk string) error {
 	// with the file exactly as the agent wrote it, which it may well write
 	// from again before it reads the merged result.
 	d.recent = []baseState{{text: target, at: nowMillis()}}
-	ops := applyEdits(d.crdt, diff.Text(head, merged))
+	edits := diff.Text(head, merged)
+	before := d.spans()
+	ops := applyEdits(d.crdt, edits)
+	if err := h.follow(d, edits, before); err != nil {
+		return err
+	}
 	d.proj, d.disk = next, disk
 	if err := h.commit(d, Batch{Ops: ops, Author: AuthorAgent}); err != nil {
 		return err

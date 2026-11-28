@@ -164,8 +164,9 @@ with a question.
 2. THE LOOP
 
 ` + loop + `
-   Repeat until the user says they are done. "wait" exits 2 if you gave it a
-   --timeout and nothing arrived; just call it again.
+   Repeat until the user says they are done. "wait" returns as soon as a
+   comment or an answer arrives. With --timeout (a duration such as 90s or
+   10m) it gives up after that long and exits 2; just call it again.
 
 3. HANDLING A THREAD
 
@@ -174,7 +175,8 @@ with a question.
      path        absolute path of the file
      start_line  first line of the commented text in that file, 1-based
      end_line    last line of it
-     text        the commented text as it is now
+     text        what the comment is attached to now; it follows edits, so
+                 after the text is changed it differs from quote
      quote       the text as it was when the comment was made
      messages    the conversation, oldest first; the last one is the user's
 
@@ -184,7 +186,12 @@ with a question.
        mdwizard resolve <id> "what you changed"
    - If you need to know more, or disagree, run
        mdwizard reply <id> "your question"
-     and go back to "wait". Do not resolve a thread you have not addressed.
+     and go back to "wait". The thread stays open, and "wait" returns it
+     again once the user has answered. Do not resolve a thread you have not
+     addressed.
+
+   The message to "resolve" is optional but the user sees it; say what you
+   changed. Both commands print the thread as it now stands.
 
    If "outdated" is true the commented text has been deleted. start_line and
    end_line are 0 and "text" is empty; go by "quote" and the messages.
@@ -197,7 +204,8 @@ with a question.
    - Read the file again immediately before each edit. Do not edit from a
      copy you read earlier.
    - Make targeted edits (replace this text with that) in preference to
-     rewriting the whole file.
+     rewriting the whole file. Any way of writing the file works, in place
+     or by replacing it.
    - Expect the file to change after you write it. mdwizard writes the merged
      result back, and re-wraps paragraphs the user edited.
    - Leave the wrapping of lines you are not changing alone. Line breaks
@@ -207,7 +215,9 @@ with a question.
 
 5. OUTPUT
 
-   Commands print JSON on stdout. Errors go to stderr as plain text.
+   Commands print JSON on stdout. Errors go to stderr as plain text. Flags
+   may come before or after the other arguments. A "wait" that times out
+   still prints {"threads": []}.
 
    <thread>:
      {

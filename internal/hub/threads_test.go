@@ -87,7 +87,7 @@ func TestAnchorOutdatedAndFallbacks(t *testing.T) {
 		outdated bool
 		text     string
 	}{
-		{"anchored text deleted", threadDoc, "third quarter", [2]string{"third quarter of next year", "spring"}, true, ""},
+		{"anchored text deleted", threadDoc, "third quarter", [2]string{"for the\nthird quarter of next year", "next year"}, true, ""},
 		{"whole paragraph deleted", threadDoc, "third quarter", [2]string{"The launch is planned for the\nthird quarter of next year.\n\n", ""}, true, ""},
 		{
 			"paragraph retyped with small changes is found again", long,
@@ -273,4 +273,30 @@ func TestThreadFilters(t *testing.T) {
 	tree, err := e.hub.Tree()
 	require.NoError(t, err)
 	assert.Equal(t, []File{{"a.md", 1}, {"b.md", 1}}, tree)
+}
+
+func TestThreadFollowsTextThatReplacedIt(t *testing.T) {
+	cases := []struct {
+		name     string
+		old, new string
+		want     string
+	}{
+		{"words replaced by other words", "third quarter", "month of September", "month of September"},
+		{"a rewrite that starts a word early", "the\nthird quarter of", "September of", "September"},
+		{"replaced along with its surroundings", "third quarter of next year", "spring", "spring"},
+		{"one word of it replaced", "quarter", "trimester", "third trimester"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, map[string]string{"a.md": threadDoc})
+			b := e.browser("t1", "a.md")
+			id := b.comment("third quarter", "Which month?")
+			e.agent("a.md", strings.Replace(threadDoc, c.old, c.new, 1))
+			v := e.thread(id)
+			assert.False(t, v.Outdated)
+			assert.Equal(t, c.want, v.Text)
+			assert.Equal(t, "third quarter", v.Quote)
+			assert.Contains(t, strings.Split(e.read("a.md"), "\n")[v.StartLine-1], strings.Fields(c.want)[0])
+		})
+	}
 }

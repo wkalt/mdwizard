@@ -118,6 +118,7 @@ func TestText(t *testing.T) {
 		{"offsets count utf-16 units", "😀 old\n", "😀 new\n", []TextEdit{{3, 3, "new"}}},
 		{"only the changed letters of a word", "the colour red\n", "the color red\n", []TextEdit{{8, 1, ""}}},
 		{"a letter typed into a word", "hello\n", "hexllo\n", []TextEdit{{2, 0, "x"}}},
+		{"words that merely share an ending are replaced whole", "third quarter\n", "third September\n", []TextEdit{{6, 7, "September"}}},
 		{"astral runes are compared whole", "a😀b\n", "a😁b\n", []TextEdit{{1, 2, "😁"}}},
 		{"edits on two lines", "aa bb\ncc dd\n", "aa xx\ncc yy\n", []TextEdit{{3, 2, "xx"}, {9, 2, "yy"}}},
 	}

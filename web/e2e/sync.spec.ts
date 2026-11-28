@@ -61,7 +61,9 @@ test("typing in the paragraph the agent is rewriting loses nothing", async ({ pa
   await expect(page.locator(".status")).toHaveText("Saved");
   await expect.poll(() => served.read("a.md").replace(/\s+/g, " ")).toContain(`over the lazy dog${typed}.`);
   await expect(doc(page)).toContainText(`lazy dog${typed}.`);
-  await expect.poll(() => served.read("a.md").replace(/\s+/g, " ")).toBe((await doc(page).innerText()).replace(/\s+/g, " ").replace(/^Notes/, "# Notes").trim() + " ");
+  // The page and the file end up saying the same thing.
+  const shown = async () => (await doc(page).innerText()).replace(/\s+/g, " ").replace(/^Notes/, "# Notes").trim();
+  await expect.poll(async () => served.read("a.md").replace(/\s+/g, " ").trim() === (await shown())).toBe(true);
 });
 
 test("a remote change does not move the cursor", async ({ page, serve }) => {

@@ -57,6 +57,83 @@ func (d *doc) span(a *anchor) (lo, hi int) {
 	return lo, max(lo, end)
 }
 
+// spans returns the range of every open thread that has one.
+func (d *doc) spans() map[*anchor][2]int {
+	out := map[*anchor][2]int{}
+	for _, a := range d.threads {
+		if lo, hi := d.span(a); hi > lo && a.thread.Status == store.StatusOpen {
+			out[a] = [2]int{lo, hi}
+		}
+	}
+	return out
+}
+
+// nearby is how far from an anchor an edit may be and still count as
+// replacing it: a rewrite often starts a word early.
+const nearby = 2
+
+/*
+follow moves threads onto text that replaced what they were on. When the
+agent rewrites the words a comment is attached to, the comment is about the
+new words; without this it would lose its place. before is each thread's
+range in the text the edits were made to.
+*/
+func (h *Hub) follow(d *doc, edits []diff.TextEdit, before map[*anchor][2]int) error {
+	text := d.crdt.Text()
+	moved := false
+	for a, was := range before {
+		// With either end alive the anchor still holds some of its own
+		// text, and tightening onto that is right. With both gone, what
+		// lies between them is only what happened to be typed there.
+		if d.alive(a.start) || d.alive(a.end) {
+			continue
+		}
+		lo, hi := trim2(text, replacement(edits, was[0], was[1]))
+		if hi <= lo {
+			continue
+		}
+		a.start, _ = d.crdt.IDAt(lo)
+		a.end, _ = d.crdt.IDAt(hi - 1)
+		a.thread.StartPos, a.thread.EndPos, a.thread.Outdated = encodeID(a.start), encodeID(a.end), false
+		if err := h.cfg.DB.SetAnchor(a.thread.ID, a.thread.StartPos, a.thread.EndPos, false); err != nil {
+			return err
+		}
+		moved = true
+	}
+	if moved {
+		h.broadcast(Event{Type: EventThreads, Path: d.path}, false)
+		h.notify()
+	}
+	return nil
+}
+
+func (d *doc) alive(id crdt.ID) bool {
+	_, alive, _ := d.crdt.PosOf(id)
+	return alive
+}
+
+func trim2(text string, r [2]int) (int, int) {
+	return trim(text, r[0], r[1])
+}
+
+// replacement is where, in the new text, the edits touching old range
+// [lo, hi) put their inserted text.
+func replacement(edits []diff.TextEdit, lo, hi int) [2]int {
+	out := [2]int{-1, -1}
+	shift := 0
+	for _, e := range edits {
+		n := diff.Units(e.Ins)
+		if n > 0 && e.Pos < hi+nearby && e.Pos+e.Del > lo-nearby {
+			if out[0] < 0 {
+				out[0] = e.Pos + shift
+			}
+			out[1] = e.Pos + shift + n
+		}
+		shift += n - e.Del
+	}
+	return out
+}
+
 /*
 reanchor is run after every change. An anchor whose ends are both alive needs
 nothing: character identities do not move. One that lost an end is tightened

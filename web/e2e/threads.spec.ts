@@ -42,7 +42,8 @@ test("a thread whose text is deleted becomes outdated and still works", async ({
   await open(page, served);
   await comment(page, "third quarter", "Which month?");
 
-  served.write("a.md", TEXT.replace("the third quarter of next year", "spring"));
+  served.write("a.md", TEXT.replace(" for the third quarter of next year", ""));
+  await expect(doc(page)).toContainText("The launch is planned.");
   await expect(mark(page)).toHaveCount(0);
   const card = page.locator(".thread.outdated");
   await expect(card).toBeVisible();
@@ -130,4 +131,15 @@ test("a comment on text with markup anchors to the text", async ({ page, serve }
   expect(served.waiting().map((t) => t.text)).toEqual(["bold words", "link text", "code here"]);
   await expect(mark(page)).toHaveText(["bold words", "link text", "code here"]);
   expect(served.read("a.md"), "commenting changes nothing in the file").toBe("Some **bold words** and a [link text](http://x) and `code here`.\n");
+});
+
+test("a thread follows text the agent wrote in place of what it was on", async ({ page, serve }) => {
+  const served = await serve({ "a.md": TEXT });
+  await open(page, served);
+  await comment(page, "third quarter", "Which month?");
+  served.write("a.md", TEXT.replace("the third quarter of", "September of"));
+  // The highlight may be drawn in pieces while the new text is still marked.
+  await expect.poll(async () => (await mark(page).allTextContents()).join("")).toBe("September");
+  const [thread] = served.waiting();
+  expect(thread).toMatchObject({ text: "September", quote: "third quarter", outdated: false });
 });
