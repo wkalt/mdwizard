@@ -4,3 +4,5 @@ node_modules/
 /web/test-results/
 /web/.cache/
 *.test
+/web/.cache/
+/web/playwright-report/
