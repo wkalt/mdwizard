@@ -13,6 +13,7 @@ var migrations = []string{
 		crdt_state BLOB,
 		crdt_seq INTEGER NOT NULL DEFAULT 0,
 		disk_hash TEXT NOT NULL DEFAULT '',
+		disk_seq INTEGER NOT NULL DEFAULT 0,
 		created_at INTEGER NOT NULL,
 		deleted_at INTEGER
 	);

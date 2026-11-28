@@ -73,12 +73,56 @@ func (db *DB) MarkDeleted(id int64) error {
 	return nil
 }
 
-// SetDiskHash records the hash of the file content last read or written.
-func (db *DB) SetDiskHash(id int64, hash string) error {
-	if _, err := db.sql.Exec(`UPDATE documents SET disk_hash = ? WHERE id = ?`, hash, id); err != nil {
-		return fmt.Errorf("failed to record disk hash for document %d: %w", id, err)
+/*
+SetDisk records the hash of the file content last read or written, and the
+op sequence number that content reflects.
+*/
+func (db *DB) SetDisk(id int64, hash string, seq int64) error {
+	_, err := db.sql.Exec(`UPDATE documents SET disk_hash = ?, disk_seq = ? WHERE id = ?`, hash, seq, id)
+	if err != nil {
+		return fmt.Errorf("failed to record disk state of document %d: %w", id, err)
 	}
 	return nil
+}
+
+/*
+Unwritten lists the documents holding ops newer than their file. That only
+happens when the server stopped between storing an edit and writing it out.
+*/
+func (db *DB) Unwritten() ([]string, error) {
+	rows, err := db.sql.Query(`SELECT path FROM documents d WHERE deleted_at IS NULL AND disk_seq <
+		MAX(crdt_seq, COALESCE((SELECT MAX(seq) FROM ops WHERE document_id = d.id), 0))`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list unwritten documents: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, fmt.Errorf("failed to read unwritten documents: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// DiskHashes returns the recorded file hash of every live document by path.
+func (db *DB) DiskHashes() (map[string]string, error) {
+	rows, err := db.sql.Query(`SELECT path, disk_hash FROM documents WHERE deleted_at IS NULL`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list disk hashes: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var p, h string
+		if err := rows.Scan(&p, &h); err != nil {
+			return nil, fmt.Errorf("failed to read disk hashes: %w", err)
+		}
+		out[p] = h
+	}
+	return out, rows.Err()
 }
 
 // AppendOps stores one batch of CRDT ops under the next sequence number.

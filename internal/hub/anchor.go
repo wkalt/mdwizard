@@ -1,0 +1,223 @@
+package hub
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"mdwizard/internal/crdt"
+	"mdwizard/internal/diff"
+	"mdwizard/internal/store"
+)
+
+// anchor is a thread with its position decoded.
+type anchor struct {
+	thread     store.Thread
+	start, end crdt.ID
+}
+
+func encodeID(id crdt.ID) string {
+	raw, _ := json.Marshal(id)
+	return string(raw)
+}
+
+func (h *Hub) loadAnchors(d *doc) error {
+	threads, err := h.cfg.DB.DocumentThreads(d.rec.ID)
+	if err != nil {
+		return err
+	}
+	d.threads = nil
+	for _, t := range threads {
+		a := &anchor{thread: t}
+		if err := json.Unmarshal([]byte(t.StartPos), &a.start); err != nil {
+			return fmt.Errorf("failed to decode anchor of thread %d: %w", t.ID, err)
+		}
+		if err := json.Unmarshal([]byte(t.EndPos), &a.end); err != nil {
+			return fmt.Errorf("failed to decode anchor of thread %d: %w", t.ID, err)
+		}
+		d.threads = append(d.threads, a)
+	}
+	return nil
+}
+
+/*
+span is the visible range an anchor covers, in units. An anchor names its
+first and last unit, so text inserted between them is inside it, and when
+either end is deleted the range closes in on what is left.
+*/
+func (d *doc) span(a *anchor) (lo, hi int) {
+	lo, _, okS := d.crdt.PosOf(a.start)
+	end, alive, okE := d.crdt.PosOf(a.end)
+	if !okS || !okE {
+		return 0, 0
+	}
+	if alive {
+		end++
+	}
+	return lo, max(lo, end)
+}
+
+/*
+reanchor is run after every change. An anchor whose ends are both alive needs
+nothing: character identities do not move. One that lost an end is tightened
+onto the text that survives. One with nothing left is searched for in the
+text, and failing that is marked outdated.
+*/
+func (h *Hub) reanchor(d *doc) error {
+	moved := false
+	for _, a := range d.threads {
+		if a.thread.Status != store.StatusOpen {
+			continue
+		}
+		changed, err := h.reanchorOne(d, a)
+		if err != nil {
+			return err
+		}
+		moved = moved || changed
+	}
+	if moved {
+		h.broadcast(Event{Type: EventThreads, Path: d.path}, false)
+		h.notify()
+	}
+	return nil
+}
+
+func (h *Hub) reanchorOne(d *doc, a *anchor) (bool, error) {
+	_, aliveS, _ := d.crdt.PosOf(a.start)
+	_, aliveE, _ := d.crdt.PosOf(a.end)
+	if aliveS && aliveE && !a.thread.Outdated {
+		return false, nil
+	}
+	lo, hi := d.span(a)
+	if hi <= lo {
+		lo, hi = find(d.crdt.Text(), a.thread, lo)
+	}
+	if hi <= lo {
+		if a.thread.Outdated {
+			return false, nil
+		}
+		a.thread.Outdated = true
+		return true, h.cfg.DB.SetAnchor(a.thread.ID, a.thread.StartPos, a.thread.EndPos, true)
+	}
+	a.start, _ = d.crdt.IDAt(lo)
+	a.end, _ = d.crdt.IDAt(hi - 1)
+	a.thread.StartPos, a.thread.EndPos, a.thread.Outdated = encodeID(a.start), encodeID(a.end), false
+	return true, h.cfg.DB.SetAnchor(a.thread.ID, a.thread.StartPos, a.thread.EndPos, false)
+}
+
+/*
+find looks for a thread's text after its anchor was deleted outright: first
+the quote itself, then whatever sits between its old surroundings, then the
+closest fuzzy match nearby. It returns an empty range when nothing fits.
+Offsets are UTF-16 units.
+*/
+func find(text string, t store.Thread, near int) (int, int) {
+	nearByte := len(diff.Slice(text, 0, near))
+	if at := nearest(text, t.Quote, nearByte); at >= 0 {
+		return units(text, at, at+len(t.Quote))
+	}
+	if lo, hi, ok := between(text, t, nearByte); ok {
+		return units(text, lo, hi)
+	}
+	if lo, hi, ok := fuzzy(text, t.Quote, nearByte); ok {
+		return units(text, lo, hi)
+	}
+	return 0, 0
+}
+
+func units(text string, lo, hi int) (int, int) {
+	return diff.Units(text[:lo]), diff.Units(text[:hi])
+}
+
+// nearest returns the occurrence of needle closest to byte offset near.
+func nearest(text, needle string, near int) int {
+	if needle == "" {
+		return -1
+	}
+	best := -1
+	for from := 0; ; {
+		i := strings.Index(text[from:], needle)
+		if i < 0 {
+			return best
+		}
+		at := from + i
+		if best < 0 || abs(at-near) < abs(best-near) {
+			best = at
+		}
+		from = at + 1
+	}
+}
+
+func abs(n int) int {
+	return max(n, -n)
+}
+
+// between finds text enclosed by the quote's old prefix and suffix.
+func between(text string, t store.Thread, near int) (int, int, bool) {
+	if len(t.Prefix) < 8 || len(t.Suffix) < 8 {
+		return 0, 0, false
+	}
+	p := nearest(text, t.Prefix, near)
+	if p < 0 {
+		return 0, 0, false
+	}
+	lo := p + len(t.Prefix)
+	s := strings.Index(text[lo:], t.Suffix)
+	if s <= 0 || s > 4*len(t.Quote)+64 {
+		return 0, 0, false
+	}
+	return lo, lo + s, true
+}
+
+const (
+	fuzzyWindow = 4000
+	fuzzyScore  = 0.6
+)
+
+/*
+fuzzy slides a window the size of the quote over the tokens near the old
+position and takes the one sharing the most tokens with it, if that is most
+of them. Short quotes are skipped: two or three shared words is chance.
+*/
+func fuzzy(text, quote string, near int) (int, int, bool) {
+	want := diff.Tokens(quote)
+	if len(want) < 6 {
+		return 0, 0, false
+	}
+	lo := lineStart(text, max(0, near-fuzzyWindow))
+	hi := lineStart(text, min(len(text), near+fuzzyWindow+len(quote)))
+	have := diff.Tokens(text[lo:hi])
+	bestAt, bestScore := -1, 0
+	for i := 0; i+len(want) <= len(have); i++ {
+		if s := shared(want, have[i:i+len(want)]); s > bestScore {
+			bestAt, bestScore = i, s
+		}
+	}
+	if bestAt < 0 || float64(bestScore) < fuzzyScore*float64(len(want)) {
+		return 0, 0, false
+	}
+	start := lo + len(strings.Join(have[:bestAt], ""))
+	return start, start + len(strings.Join(have[bestAt:bestAt+len(want)], "")), true
+}
+
+func lineStart(text string, at int) int {
+	if at >= len(text) {
+		return len(text)
+	}
+	return strings.LastIndexByte(text[:at], '\n') + 1
+}
+
+func shared(a, b []string) int {
+	counts := map[string]int{}
+	for _, t := range a {
+		counts[t]++
+	}
+	n := 0
+	for _, t := range b {
+		if counts[t] > 0 {
+			counts[t]--
+			n++
+		}
+	}
+	return n
+}

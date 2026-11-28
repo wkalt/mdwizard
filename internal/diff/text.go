@@ -73,3 +73,46 @@ func Apply(old string, edits []TextEdit) string {
 	sb.WriteString(fromUnits(u[at:]))
 	return sb.String()
 }
+
+// Segment is a run of text that is common to both sides, removed or added.
+type Segment struct {
+	Op   string `json:"op"`
+	Text string `json:"text"`
+}
+
+// Segment ops.
+const (
+	Same    = "="
+	Removed = "-"
+	Added   = "+"
+)
+
+// Segments describes how a became b as alternating runs, for display.
+func Segments(a, b string) []Segment {
+	u := toUnits(a)
+	var out []Segment
+	add := func(op, text string) {
+		if text != "" {
+			out = append(out, Segment{op, text})
+		}
+	}
+	at := 0
+	for _, e := range Text(a, b) {
+		add(Same, fromUnits(u[at:e.Pos]))
+		add(Removed, fromUnits(u[e.Pos:e.Pos+e.Del]))
+		add(Added, e.Ins)
+		at = e.Pos + e.Del
+	}
+	add(Same, fromUnits(u[at:]))
+	return out
+}
+
+// Slice returns units [from, to) of s.
+func Slice(s string, from, to int) string {
+	u := toUnits(s)
+	from, to = max(0, min(from, len(u))), max(0, min(to, len(u)))
+	if from >= to {
+		return ""
+	}
+	return fromUnits(u[from:to])
+}

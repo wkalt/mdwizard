@@ -150,3 +150,23 @@ func (db *DB) Messages(thread int64) ([]Message, error) {
 	}
 	return out, rows.Err()
 }
+
+// OpenCounts returns the number of open threads per document path.
+func (db *DB) OpenCounts() (map[string]int, error) {
+	rows, err := db.sql.Query(`SELECT d.path, COUNT(*) FROM threads t JOIN documents d ON d.id = t.document_id
+		WHERE t.status = ? GROUP BY d.path`, StatusOpen)
+	if err != nil {
+		return nil, fmt.Errorf("failed to count open threads: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var p string
+		var n int
+		if err := rows.Scan(&p, &n); err != nil {
+			return nil, fmt.Errorf("failed to read open thread counts: %w", err)
+		}
+		out[p] = n
+	}
+	return out, rows.Err()
+}
